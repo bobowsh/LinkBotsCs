@@ -45,6 +45,11 @@ public sealed class MainForm : Form
         // PageInjection.FrameScript) and the caption buttons are its own, not the OS ones.
         FormBorderStyle = FormBorderStyle.None;
         MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        // ...but a FormBorderStyle.None window loses the system edge the Electron window still has.
+        // WindowBorder paints a 1px border in this Padding ring (and adds Win11 rounded corners and
+        // the drop shadow), so the window keeps a visible boundary like the Electron shell.
+        Padding = new Padding(WindowBorder.Thickness);
+        SetStyle(ControlStyles.ResizeRedraw, true);
 
         var retry = new Button { Text = "重试", AutoSize = true };
         retry.Click += async (_, _) => { _failActions.Visible = false; _status.Text = "正在重新启动 LinkBots DSH…"; await RestartAsync(); };
@@ -65,6 +70,30 @@ public sealed class MainForm : Form
 
         Shown += async (_, _) => await StartAsync();
         FormClosing += (_, _) => { _closing = true; _host?.Dispose(); };
+    }
+
+    // CS_DROPSHADOW gives the frameless top-level window the system drop shadow the Electron
+    // window has; the window already is a top-level popup (FormBorderStyle.None).
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ClassStyle |= WindowBorder.ClassStyleDropShadow;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        WindowBorder.ApplyRoundedCorners(Handle);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        WindowBorder.Paint(e.Graphics, ClientSize);
     }
 
     private async Task StartAsync()

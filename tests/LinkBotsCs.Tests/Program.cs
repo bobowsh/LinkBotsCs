@@ -157,6 +157,29 @@ try
         "PageInjection scopes the hiding rules to menu items");
     Check(PageInjection.FrameScript.Contains("data-windows-titlebar"), "PageInjection marks the windows titlebar band");
     Check(PageInjection.FrameScript.Contains("linkbot-cs-caption"), "PageInjection adds the caption buttons");
+
+    // ---- WindowBorder ----
+    Check(WindowBorder.Thickness == 1, "WindowBorder is one pixel thick");
+    Check(WindowBorder.BorderBounds(new Size(800, 600)) == new Rectangle(0, 0, 799, 599),
+        "WindowBorder.BorderBounds is the client edge ring");
+    Check(WindowBorder.BorderColor == Color.FromArgb(0xB4, 0xB4, 0xB4), "WindowBorder uses the Electron edge grey");
+    Check(WindowBorder.ClassStyleDropShadow == 0x00020000, "WindowBorder asks for the system drop shadow");
+    using (var bmp = new Bitmap(20, 12))
+    using (var g = Graphics.FromImage(bmp))
+    {
+        g.Clear(Color.White);
+        WindowBorder.Paint(g, new Size(20, 12));
+        Check(bmp.GetPixel(0, 0) == WindowBorder.BorderColor, "WindowBorder.Paint paints the top-left edge");
+        Check(bmp.GetPixel(19, 6) == WindowBorder.BorderColor, "WindowBorder.Paint paints the right edge");
+        Check(bmp.GetPixel(10, 6).ToArgb() == Color.FromArgb(255, 255, 255, 255).ToArgb(),
+            "WindowBorder.Paint leaves the middle alone");
+    }
+    using (var tiny = new Bitmap(2, 2))
+    using (var tg = Graphics.FromImage(tiny))
+    {
+        WindowBorder.Paint(tg, new Size(1, 1)); // too small for a ring: must not throw
+        Check(true, "WindowBorder.Paint tolerates a tiny client area");
+    }
 }
 finally
 {
