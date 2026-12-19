@@ -128,4 +128,28 @@ if (fs.existsSync(prebuilds)) {
 
 pruneFiles(nodeModules);
 
+// Dedupe zod: npm left a copy of zod under almost every @deepseek-ai package (67 copies,
+// ~236 MB) while the runtime root already has zod 4.6.6. LobsterAI pins one shared zod at the
+// runtime root (its verifySharedZod); Node finds the root copy once the nested one is gone.
+{
+  const rootZod = path.join(nodeModules, 'zod', 'package.json');
+  if (fs.existsSync(rootZod)) {
+    const nested = [];
+    const scan = (dir) => {
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (entry.name === '.bin' || entry.name === '.pnpm') continue;
+        const p = path.join(dir, entry.name);
+        if (entry.name === 'zod' && path.resolve(dir) !== path.resolve(nodeModules)) { nested.push(p); continue; }
+        scan(p);
+      }
+    };
+    scan(nodeModules);
+    for (const p of nested) removeDir(p, `nested ${path.relative(nodeModules, p)}`);
+    console.log(`deduped zod: ${nested.length} nested copies -> the root zod`);
+  }
+}
+
 console.log(`prune-dsh-runtime: removed ${(removedBytes / 1024 / 1024).toFixed(0)} MB / ${removedFiles} files from ${root}`);
