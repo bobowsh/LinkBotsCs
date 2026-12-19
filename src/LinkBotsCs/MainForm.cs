@@ -45,6 +45,7 @@ public sealed class MainForm : Form
     {
         Text = "LinkBots";
         BackColor = Color.FromArgb(0x0F, 0x11, 0x15); // the boot page's --bg, for the moment before it loads
+        Icon = AppIcon.Load();
         Width = 1280;
         Height = 820;
         MinimumSize = new Size(900, 600);

@@ -127,7 +127,10 @@ $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
 if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source }
 if (-not $makensis) { throw 'makensis.exe (NSIS) not found.' }
 
-& $makensis "/DSTAGE_DIR=$stage" "/DOUT_FILE=$OutFile" (Join-Path $root 'installer\LinkBotsCs.nsi')
+$iconFile = Join-Path $root 'assets\LinkBotsCs.ico'
+if (-not (Test-Path -LiteralPath $iconFile)) { throw "app icon not found: $iconFile" }
+
+& $makensis "/DSTAGE_DIR=$stage" "/DOUT_FILE=$OutFile" "/DICON_FILE=$iconFile" (Join-Path $root 'installer\LinkBotsCs.nsi')
 if ($LASTEXITCODE -ne 0) { throw "makensis failed: $LASTEXITCODE" }
 
 Write-Host "installer -> $OutFile"

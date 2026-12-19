@@ -217,6 +217,26 @@ try
             && bootHtml.Contains("role=\"progressbar\"") && bootHtml.Contains("启动失败"),
             "boot.html is the Electron boot page (LB mark, LinkBot title, progress bar, failure block)");
     }
+    // ---- AppIcon: the multi-size .ico is embedded in the LinkBotsCs assembly ----
+    using (var iconStream = typeof(AppIcon).Assembly.GetManifestResourceStream(AppIcon.ResourceName))
+    {
+        Check(iconStream is not null, "AppIcon: the icon is embedded in the LinkBotsCs assembly");
+        if (iconStream is not null)
+        {
+            using var buffer = new MemoryStream();
+            iconStream.CopyTo(buffer);
+            var ico = buffer.ToArray();
+            Check(ico.Length >= 6 && ico[0] == 0 && ico[1] == 0 && ico[2] == 1 && ico[3] == 0,
+                "AppIcon: the embedded resource is an ICO (ICONDIR header)");
+            var sizes = IcoSizes(ico);
+            Check(sizes.Contains(16) && sizes.Contains(32) && sizes.Contains(48) && sizes.Contains(256),
+                "AppIcon: the .ico carries 16, 32, 48 and 256 px images");
+            Check(sizes.SequenceEqual(new[] { 16, 24, 32, 48, 64, 128, 256 }),
+                "AppIcon: the .ico carries the full 16..256 size ladder");
+        }
+    }
+    using (var icon = AppIcon.Load())
+        Check(icon is not null && icon.Width > 0 && icon.Height > 0, "AppIcon.Load returns an Icon");
 }
 finally
 {
@@ -225,3 +245,21 @@ finally
 
 Console.WriteLine($"{passed} passed, {failures.Count} failed");
 return failures.Count == 0 ? 0 : 1;
+
+// The sizes an .ico carries: one ICONDIRENTRY per image (16 bytes each at offset 6); a width or
+// height byte of 0 stands for 256.
+static List<int> IcoSizes(byte[] ico)
+{
+    var sizes = new List<int>();
+    if (ico.Length < 6) return sizes;
+    int count = BitConverter.ToUInt16(ico, 4);
+    for (var i = 0; i < count; i++)
+    {
+        var at = 6 + i * 16;
+        if (at + 16 > ico.Length) break;
+        int width = ico[at] == 0 ? 256 : ico[at];
+        int height = ico[at + 1] == 0 ? 256 : ico[at + 1];
+        if (width == height) sizes.Add(width);
+    }
+    return sizes;
+}

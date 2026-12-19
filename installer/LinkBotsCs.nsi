@@ -22,6 +22,11 @@ Unicode true
 !ifndef OUT_FILE
   !define OUT_FILE "..\dist\LinkBotsCs-Setup.exe"
 !endif
+; The app icon (assets\LinkBotsCs.ico): the installer/uninstaller window icon, and (below) the
+; start-menu / desktop shortcuts' icon. build-installer.ps1 passes /DICON_FILE=<abs path>.
+!ifndef ICON_FILE
+  !define ICON_FILE "${__FILEDIR__}\..\assets\LinkBotsCs.ico"
+!endif
 
 !define APP_NAME "LinkBotsCs"
 !define APP_VERSION "0.1.0"
@@ -36,6 +41,9 @@ RequestExecutionLevel user
 ; archive now, so the progress bar is the feedback.
 ShowInstDetails nevershow
 ShowUnInstDetails nevershow
+
+!define MUI_ICON "${ICON_FILE}"
+!define MUI_UNICON "${ICON_FILE}"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -78,13 +86,14 @@ Section "LinkBotsCs" SecInstall
 
   CreateDirectory "$INSTDIR\data"
   CreateDirectory "$SMPROGRAMS"
-  CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe"
-  CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe"
+  CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
+  CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
 
   WriteUninstaller "$INSTDIR\app\uninstall.exe"
   WriteRegStr HKCU "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayIcon" "$INSTDIR\app\LinkBotsCs.exe,0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\app\uninstall.exe$\" /S"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "QuietUninstallString" "$\"$INSTDIR\app\uninstall.exe$\" /S"
