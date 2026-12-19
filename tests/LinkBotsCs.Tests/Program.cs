@@ -126,6 +126,8 @@ try
     Check(PageInjection.HideOfficialEntriesScript.Contains("role=\"menu\"")
         && PageInjection.HideOfficialEntriesScript.Contains("role=\"menuitem\""),
         "PageInjection scopes the hiding rules to menu items");
+    Check(PageInjection.FrameScript.Contains("data-windows-titlebar"), "PageInjection marks the windows titlebar band");
+    Check(PageInjection.FrameScript.Contains("linkbot-cs-caption"), "PageInjection adds the caption buttons");
 }
 finally
 {

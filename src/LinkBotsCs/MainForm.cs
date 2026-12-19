@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -29,6 +31,10 @@ public sealed class MainForm : Form
         Height = 820;
         MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterScreen;
+        // Frameless like the Electron shell: the DSH page draws the 40px caption band itself (see
+        // PageInjection.FrameScript) and the caption buttons are its own, not the OS ones.
+        FormBorderStyle = FormBorderStyle.None;
+        MaximizedBounds = Screen.FromControl(this).WorkingArea;
 
         Controls.Add(_webView);
         Controls.Add(_status);
@@ -107,6 +113,7 @@ public sealed class MainForm : Form
         var core = _webView.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未能初始化");
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindowRequested;
+        core.WebMessageReceived += OnWebMessage;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(PageInjection.InitScript);
     }
 
@@ -124,6 +131,47 @@ public sealed class MainForm : Form
         var core = _webView.CoreWebView2;
         if (core is not null && IsOwnAddress(e.Uri)) { core.Navigate(e.Uri); return; }
         OpenExternal(e.Uri);
+    }
+
+    // The page's caption buttons and drag strip (PageInjection.FrameScript) post their actions here.
+    private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string message;
+        try { message = e.TryGetWebMessageAsString(); } catch { return; }
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("source", out var source) || source.GetString() != "linkbot-cs-caption"
+                || !root.TryGetProperty("act", out var act)) return;
+            switch (act.GetString())
+            {
+                case "min": WindowState = FormWindowState.Minimized; break;
+                case "max": ToggleMaximize(); break;
+                case "close": Close(); break;
+                case "drag": BeginWindowDrag(); break;
+            }
+        }
+        catch { }
+    }
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+
+    private const int WM_NCLBUTTONDOWN = 0xA1;
+    private const int HTCAPTION = 2;
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    private void BeginWindowDrag()
+    {
+        ReleaseCapture();
+        SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
     }
 
     private static bool IsOwnAddress(string? uri) =>
