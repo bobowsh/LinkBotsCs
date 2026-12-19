@@ -9,3 +9,12 @@ runtime/
 # IDE / user files
 .vs/
 *.user
+
+# per-task git worktrees the task board creates under the project folder
+.worktrees/
+
+# local backups (not part of the project)
+backups/
+
+# scratch dir (other agents' temp scripts)
+tmp/

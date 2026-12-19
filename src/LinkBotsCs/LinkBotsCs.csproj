@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LinkBotsCs</RootNamespace>
+    <AssemblyName>LinkBotsCs</AssemblyName>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <!-- The exe's Win32 icon: Explorer, the taskbar and Alt+Tab read it from here. -->
+    <ApplicationIcon>..\..\assets\LinkBotsCs.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- WebView2 from the local WebView2 SDK (same files CodeMate-dsh.VS2015 ships); no NuGet needed offline. -->
+  <ItemGroup>
+    <Reference Include="Microsoft.Web.WebView2.Core">
+      <HintPath>..\..\lib\WebView2\Microsoft.Web.WebView2.Core.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.Web.WebView2.WinForms">
+      <HintPath>..\..\lib\WebView2\Microsoft.Web.WebView2.WinForms.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\lib\WebView2\WebView2Loader.dll" Link="WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The startup page: the Electron LinkBots boot page, copied verbatim (LB mark, LinkBot title,
+       progress bar, failure block). Served from boot\ beside the exe over a virtual host name. -->
+  <ItemGroup>
+    <Content Include="boot\boot.html;boot\boot.css;boot\boot.js;boot\boot-chrome.css">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- The same .ico is embedded (AppIcon.Load -> the window/taskbar icon) and copied beside the
+       exe (the NSIS shortcuts point at it). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\LinkBotsCs.ico" LogicalName="LinkBotsCs.app.ico" />
+    <None Include="..\..\assets\LinkBotsCs.ico" Link="LinkBotsCs.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
