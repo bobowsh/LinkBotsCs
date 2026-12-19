@@ -1,0 +1,109 @@
+using LinkBotsCs;
+
+// A tiny self-contained test runner: no test framework packages, so it builds and runs offline
+// with just the .NET SDK (dotnet run --project tests/LinkBotsCs.Tests).
+
+var passed = 0;
+var failures = new List<string>();
+
+void Check(bool condition, string name)
+{
+    if (condition) { passed++; }
+    else { failures.Add(name); Console.WriteLine($"FAIL: {name}"); }
+}
+
+var temp = Path.Combine(Path.GetTempPath(), "linkbotscs-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(temp);
+
+try
+{
+    // ---- DshOutput.FindAuthenticatedUrl ----
+    Check(DshOutput.FindAuthenticatedUrl("dsh web: http://127.0.0.1:3600/?token=abc") == "http://127.0.0.1:3600/?token=abc",
+        "FindAuthenticatedUrl parses the dsh web URL line");
+    Check(DshOutput.FindAuthenticatedUrl("some prefix dsh web: http://127.0.0.1:3600/?token=abc") == "http://127.0.0.1:3600/?token=abc",
+        "FindAuthenticatedUrl finds the URL after a prefix");
+    Check(DshOutput.FindAuthenticatedUrl("dsh web: http://127.0.0.1:3600/?token=abc   ") == "http://127.0.0.1:3600/?token=abc",
+        "FindAuthenticatedUrl drops trailing whitespace");
+    Check(DshOutput.FindAuthenticatedUrl("nothing to see here") is null, "FindAuthenticatedUrl ignores other lines");
+    Check(DshOutput.FindAuthenticatedUrl("") is null, "FindAuthenticatedUrl ignores an empty line");
+    Check(DshOutput.FindAuthenticatedUrl(null) is null, "FindAuthenticatedUrl tolerates null");
+
+    // ---- DshOutput.IsLoopbackUrl ----
+    Check(DshOutput.IsLoopbackUrl("http://127.0.0.1:3600/?token=x"), "IsLoopbackUrl accepts 127.0.0.1");
+    Check(DshOutput.IsLoopbackUrl("http://localhost:3600/"), "IsLoopbackUrl accepts localhost");
+    Check(!DshOutput.IsLoopbackUrl("https://example.com/"), "IsLoopbackUrl rejects a remote URL");
+    Check(!DshOutput.IsLoopbackUrl("not a url"), "IsLoopbackUrl rejects a non-URL");
+    Check(!DshOutput.IsLoopbackUrl(null), "IsLoopbackUrl rejects null");
+
+    // ---- DshOutput.Redact ----
+    Check(DshOutput.Redact("dsh web: http://127.0.0.1:3600/?token=secret123") == "dsh web: http://127.0.0.1:3600/?token=<hidden>",
+        "Redact hides the token");
+    Check(DshOutput.Redact("no token here") == "no token here", "Redact leaves other text alone");
+    Check(DshOutput.Redact(null) == "", "Redact tolerates null");
+
+    // ---- HostPort.Parse ----
+    Check(HostPort.Parse("{\"port\":3600}") == 3600, "HostPort.Parse reads the port");
+    Check(HostPort.Parse("{\"port\":0}") is null, "HostPort.Parse rejects 0");
+    Check(HostPort.Parse("{\"port\":70000}") is null, "HostPort.Parse rejects out of range");
+    Check(HostPort.Parse("{}") is null, "HostPort.Parse misses a missing port");
+    Check(HostPort.Parse("not json") is null, "HostPort.Parse tolerates junk");
+    Check(HostPort.Parse(null) is null, "HostPort.Parse tolerates null");
+
+    // ---- HostPort.Pick ----
+    var portFile = Path.Combine(temp, "host-port.json");
+    File.WriteAllText(portFile, "{\"port\":12345}\n");
+    var pickedSame = HostPort.Pick(portFile, p => p == 12345, () => 23456);
+    Check(pickedSame == 12345, "HostPort.Pick reuses a saved free port");
+    Check(HostPort.Parse(File.ReadAllText(portFile)) == 12345, "HostPort.Pick leaves the file when the port is reused");
+    var pickedNew = HostPort.Pick(portFile, _ => false, () => 23456);
+    Check(pickedNew == 23456, "HostPort.Pick takes a new port when the saved one is busy");
+    Check(HostPort.Parse(File.ReadAllText(portFile)) == 23456, "HostPort.Pick saves the new port");
+    var freshFile = Path.Combine(temp, "sub", "host-port.json");
+    Check(HostPort.Pick(freshFile, _ => false, () => 30000) == 30000, "HostPort.Pick writes a missing port file");
+    Check(File.Exists(freshFile), "HostPort.Pick creates the folder for the port file");
+
+    // ---- ShellPaths ----
+    var rt = Path.Combine(temp, "rt");
+    Directory.CreateDirectory(Path.Combine(rt, "node_modules", "@deepseek-ai", "dsh"));
+    File.WriteAllText(Path.Combine(rt, "node_modules", "@deepseek-ai", "dsh", "package.json"), "{}");
+    Check(ShellPaths.IsRuntimeDir(rt), "IsRuntimeDir finds an unpacked DSH runtime");
+    Check(!ShellPaths.IsRuntimeDir(temp), "IsRuntimeDir rejects a folder without the runtime");
+    Check(ShellPaths.FindRuntimeDir(new[] { Path.Combine(temp, "nope"), rt }) == Path.GetFullPath(rt),
+        "FindRuntimeDir returns the first candidate that is a runtime");
+    Check(ShellPaths.FindRuntimeDir(new[] { Path.Combine(temp, "nope") }) is null, "FindRuntimeDir returns null when nothing matches");
+
+    Check(ShellPaths.DshHome("C:\\appdata", null) == Path.Combine("C:\\appdata", "data"), "DshHome defaults under appData");
+    Check(ShellPaths.DshHome("C:\\appdata", "D:\\mydsh") == "D:\\mydsh", "DshHome honours the override");
+    Check(ShellPaths.Workspace("D:\\mydsh", null) == Path.Combine("D:\\mydsh", "workspace"), "Workspace defaults under the DSH home");
+    Check(ShellPaths.Workspace("D:\\mydsh", "E:\\ws") == "E:\\ws", "Workspace honours the override");
+    Check(ShellPaths.AppData("E:\\state") == "E:\\state", "AppData honours the override");
+
+    var nodeDir = Path.Combine(temp, "app");
+    Directory.CreateDirectory(Path.Combine(nodeDir, "runtime"));
+    File.WriteAllText(Path.Combine(nodeDir, "runtime", "node.exe"), "");
+    Check(ShellPaths.FindNodeExe(nodeDir, "") == Path.Combine(nodeDir, "runtime", "node.exe"),
+        "FindNodeExe finds the bundled node.exe first");
+    var pathDir = Path.Combine(temp, "onpath");
+    Directory.CreateDirectory(pathDir);
+    File.WriteAllText(Path.Combine(pathDir, "node.exe"), "");
+    Check(ShellPaths.FindNodeExe(Path.Combine(temp, "emptyapp"), pathDir) == Path.Combine(pathDir, "node.exe"),
+        "FindNodeExe falls back to node.exe on PATH");
+    Check(ShellPaths.FindNodeExe(Path.Combine(temp, "emptyapp"), "") is null, "FindNodeExe returns null when there is none");
+
+    // ---- ProfileBootstrap ----
+    var home = Path.Combine(temp, "dshhome");
+    Check(ProfileBootstrap.Ensure(home), "ProfileBootstrap writes a missing profile");
+    var manifestText = File.ReadAllText(Path.Combine(home, "profiles", "linkbot", "package.json"));
+    Check(manifestText.Contains("@deepseek-ai/dsh-base") && manifestText.Contains("@deepseek-ai/dsh-web-app"),
+        "ProfileBootstrap manifest carries the base and web-app bundles");
+    Check(File.Exists(Path.Combine(home, "profiles", "linkbot", "cordis.patch.yml")), "ProfileBootstrap writes the patch layer");
+    Check(File.Exists(Path.Combine(home, "profiles", "linkbot", "pnpm-workspace.yaml")), "ProfileBootstrap writes pnpm-workspace.yaml");
+    Check(!ProfileBootstrap.Ensure(home), "ProfileBootstrap is a no-op on an existing profile");
+}
+finally
+{
+    try { Directory.Delete(temp, recursive: true); } catch { }
+}
+
+Console.WriteLine($"{passed} passed, {failures.Count} failed");
+return failures.Count == 0 ? 0 : 1;

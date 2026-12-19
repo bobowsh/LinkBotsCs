@@ -1,0 +1,68 @@
+; LinkBotsCs NSIS installer.
+;
+; Installs the WinForms shell and the DSH runtime it ships (runtime\node.exe + runtime\dsh-runtime).
+; Default install folder: D:\LinkBots-cs.
+;
+; Built by scripts\build-installer.ps1, which stages:
+;   <stage>\app\...                     -> $INSTDIR       (LinkBotsCs.exe and its files)
+;   <stage>\runtime\node.exe            -> $INSTDIR\runtime
+;   <stage>\runtime\dsh-runtime\...     -> $INSTDIR\runtime\dsh-runtime
+
+Unicode true
+!include "MUI2.nsh"
+
+!ifndef STAGE_DIR
+  !define STAGE_DIR "..\dist\stage"
+!endif
+!ifndef OUT_FILE
+  !define OUT_FILE "..\dist\LinkBotsCs-Setup.exe"
+!endif
+
+!define APP_NAME "LinkBotsCs"
+!define APP_VERSION "0.1.0"
+
+Name "${APP_NAME}"
+OutFile "${OUT_FILE}"
+InstallDir "D:\LinkBots-cs"
+InstallDirRegKey HKCU "Software\LinkBotsCs" "InstallDir"
+RequestExecutionLevel admin
+ShowInstDetails show
+ShowUnInstDetails show
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+Section "LinkBotsCs" SecInstall
+  SectionIn RO
+  SetOutPath "$INSTDIR"
+  File /r "${STAGE_DIR}\app\*.*"
+  SetOutPath "$INSTDIR\runtime"
+  File /r "${STAGE_DIR}\runtime\*.*"
+
+  CreateDirectory "$SMPROGRAMS"
+  CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\LinkBotsCs.exe"
+  CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\LinkBotsCs.exe"
+
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteRegStr HKCU "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  Delete "$DESKTOP\LinkBotsCs.lnk"
+  Delete "$SMPROGRAMS\LinkBotsCs.lnk"
+  RMDir /r "$INSTDIR"
+  DeleteRegKey HKCU "Software\LinkBotsCs"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs"
+SectionEnd
