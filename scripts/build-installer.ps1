@@ -111,6 +111,9 @@ Set-Content -Path (Join-Path $stage 'app\officecli\bin\officecli.cmd') -Value $c
 
 Write-Host 'factory payload staged'
 
+# No debug symbols in the installer: *.pdb is only for local debugging.
+Get-ChildItem $stage -Recurse -File -Filter *.pdb -ErrorAction SilentlyContinue | Remove-Item -Force
+
 # One solid 7z payload: a single file to copy, then 7za unpacks the tree quickly at install time.
 $payload = Join-Path $root 'dist\payload.7z'
 if (Test-Path $payload) { Remove-Item $payload -Force }

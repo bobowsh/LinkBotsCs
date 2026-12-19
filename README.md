@@ -10,7 +10,7 @@ LinkBots 的 C# 轻量桌面版壳：一个 WinForms + WebView2 的 Windows 桌�
 
 - Windows 10/11 x64
 - Microsoft Edge WebView2 Runtime（Windows 11 / 新版 Edge 通常已带；安装包未内置 WebView2 Runtime，缺了会在启动时报错提示）
-- 安装包需要管理员权限：默认装到 `D:\LinkBots`（`app\` 程序 + `data\` DSH home），卸载项与快捷方式写 HKLM / 所有用户
+- 按当前用户安装、无需管理员（无 UAC 弹窗）：默认装到 `D:\LinkBots-cs`（`app\` 程序 + `data\` DSH home），卸载项与快捷方式写 HKCU / 当前用户；支持静默 `LinkBotsCs-Setup.exe /S`（`/D=D:\LinkBots-cs` 可改目录）和静默卸载 `uninstall.exe /S`
 
 ## 架构
 
@@ -50,17 +50,18 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 
 - 运行时默认取 `D:\LinkBots\app\resources\dsh-runtime`（LinkBots 已装好的那份，版本 0.2.2-rc.5），`node.exe` 默认取 PATH 上的 `node.exe`（需 >= 24.9）。
   可以用 `-RuntimeDir` / `-NodeExe` 指定别的路径。
-- 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots`：
-  - `D:\LinkBots\app\LinkBotsCs.exe` 及依赖
-  - `D:\LinkBots\app\runtime\node.exe`
-  - `D:\LinkBots\app\runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
-  - `D:\LinkBots\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）
+- 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots-cs`：
+  - `D:\LinkBots-cs\app\LinkBotsCs.exe` 及依赖
+  - `D:\LinkBots-cs\app\runtime\node.exe`
+  - `D:\LinkBots-cs\app\runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
+  - `D:\LinkBots-cs\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）
+- 静默安装（无人值守、无弹窗）：`LinkBotsCs-Setup.exe /S`（默认就是 `D:\LinkBots-cs`；要换目录加 `/D=...`）；静默卸载：`D:\LinkBots-cs\app\uninstall.exe /S`（会先结束还在运行的 shell/host、重试删除；只装 app、不打包 *.pdb）
 - 安装后程序完全独立：不再需要 LinkBots 或系统 Node。
 - 运行时在打包前会先 `scripts\prune-dsh-runtime.mjs` + `scripts\patch-dsh-runtime.mjs`：
   - prune（照 LobsterAI）：删 `@deepseek-ai/libreoffice-kit-wasm`、`libreoffice-kit-win32-x64`（LibreOffice 不要了，Office 走 officecli）、`electron`/`electron-winstaller`、`*.map`/`*.d.ts`/README/CHANGELOG/测试目录、非本平台的 node-pty prebuild 与 `.pdb`；把 67 份嵌套的 `zod` 副本去重（236MB，根目录那份 zod 4.6.6 留着，同 LobsterAI 的 verifySharedZod）、删 `sherpa-onnx-*`（22MB，语音）和依赖图不可达的顶层包（electron-builder 工具链等，同 LobsterAI 的 `npm install --omit=dev`）；并给 `dsh-web-app\cordis.patch.yml` 加 `office-kit` / `skill-office` disabled。
   - 补丁（照 LinkBots）：LinkBots 给 dsh-runtime 打的「Windows 标题栏折叠后仍保留 56px 图标栏、并隐藏鲸鱼」补丁（搬自 `D:\LinkBots\backup\dsh-rail-patch-20261218-2225` 的两个脚本，已打过就跳过）。
-- 安装包载荷是**一个 7z**（`dist\stage\payload.7z`）+ 自带 `7za.exe`：安装时用 7za 一次解压整个目录树到 `D:\LinkBots`（NSIS 逐个小文件写很慢）；`ShowInstDetails nevershow` 不再刷屏。安装包 128.5MB → 73.8MB，装 17k 文件约 43 秒。
-- 出厂内容（`app\factory` + `app\officecli`，首次启动、全新 DSH home 时放进 `D:\LinkBots\data`）：
+- 安装包载荷是**一个 7z**（`dist\stage\payload.7z`）+ 自带 `7za.exe`：安装时用 7za 一次解压整个目录树到 `D:\LinkBots-cs`（NSIS 逐个小文件写很慢）；`ShowInstDetails nevershow` 不再刷屏。安装包 128.5MB → 73.8MB → 66.6MB（裁到 213MB 运行时后），装 18k 文件约 2 分钟以内（本机约 110-125s）。
+- 出厂内容（`app\factory` + `app\officecli`，首次启动、全新 DSH home 时放进 `D:\LinkBots-cs\data`）：
   - plugins：@kadaliao/dsh-bots、dsh-screenshot、dshmarket（+ 其依赖 argparse / js-yaml / undici）
   - skills：editorial-diagram-system、grilling、pele-diagram、skill-creator、skillhub-cli、svg-to-visio（+ officecli 技能）
   - officecli：npm 包装 + `runtime\officecli.exe`；DSH Host 的 PATH 加 `app\officecli\bin`、`OFFICECLI_BIN` 指向 exe
@@ -83,7 +84,7 @@ dotnet run --project src\LinkBotsCs -c Release
 | `LINKBOTS_CS_RUNTIME_DIR` | DSH 运行时目录（含 `node_modules\@deepseek-ai\dsh`） | `<exe 目录>\runtime\dsh-runtime`，再 `runtime\` |
 | `LINKBOTS_CS_NODE` | node.exe 路径 | `<exe 目录>\runtime\node.exe`，再 PATH 上的 node.exe |
 | `LINKBOTS_CS_APP_DATA` | 壳自己的状态目录（host-port.json、logs、WebView2 数据） | `%APPDATA%\LinkBotsCs` |
-| `LINKBOTS_CS_DSH_HOME` | DSH home | 装到 `<root>\app` 时取同级 `<root>\data`（即 `D:\LinkBots\data`）；否则 `%APPDATA%\LinkBotsCs\data` |
+| `LINKBOTS_CS_DSH_HOME` | DSH home | 装到 `<root>\app` 时取同级 `<root>\data`（默认即 `D:\LinkBots-cs\data`）；否则 `%APPDATA%\LinkBotsCs\data` |
 | `LINKBOTS_CS_WORKSPACE` | 默认工作区 | `<DSH home>\workspace` |
 
 也兼容 Electron 壳的旧环境变量名：`LINKBOT_DSH_HOME`、`LINKBOT_WORKSPACE`、`LINKBOT_NODE`、`LINKBOT_RUNTIME_DIR`、`LINKBOT_USER_DATA`（分别对应上表 5 项）；两个都设时 `LINKBOTS_CS_*` 优先。
@@ -93,7 +94,7 @@ dotnet run --project src\LinkBotsCs -c Release
 | 项 | 位置 |
 |---|---|
 | 壳状态（端口、日志、WebView2 数据） | `%APPDATA%\LinkBotsCs\`（`host-port.json`、`logs\host.log`、`WebView2\`） |
-| DSH home（会话、profile、凭据） | `D:\LinkBots\data`（安装版；装在别的 `<root>\app` 时是同级的 `<root>\data`） |
+| DSH home（会话、profile、凭据） | `D:\LinkBots-cs\data`（默认安装版；装在别的 `<root>\app` 时是同级的 `<root>\data`） |
 | profile | `<DSH home>\profiles\linkbot`（首次启动按 LinkBots 的 bundle 自动生成） |
 
 多开：可以同时开多个 LinkBotsCs（各自用自己的回环端口、都能载入界面）；它们共用 `%APPDATA%\LinkBotsCs` 下的

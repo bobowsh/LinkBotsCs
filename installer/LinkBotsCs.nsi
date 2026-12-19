@@ -28,9 +28,10 @@ Unicode true
 
 Name "${APP_NAME}"
 OutFile "${OUT_FILE}"
-InstallDir "D:\LinkBots"
-InstallDirRegKey HKLM "Software\LinkBotsCs" "InstallDir"
-RequestExecutionLevel admin
+InstallDir "D:\LinkBots-cs"
+InstallDirRegKey HKCU "Software\LinkBotsCs" "InstallDir"
+; Per-user, no elevation: a silent /S install must run unattended with no UAC prompt.
+RequestExecutionLevel user
 ; No per-file detail lines: printing every extracted file is itself slow, and the payload is one
 ; archive now, so the progress bar is the feedback.
 ShowInstDetails nevershow
@@ -47,9 +48,6 @@ ShowUnInstDetails nevershow
 
 Section "LinkBotsCs" SecInstall
   SectionIn RO
-  ; The installer elevates (admin): shortcuts and registry entries belong to all users, not the
-  ; admin account the elevation ran as.
-  SetShellVarContext all
   SetDetailsPrint none
 
   InitPluginsDir
@@ -76,24 +74,42 @@ Section "LinkBotsCs" SecInstall
   CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe"
 
   WriteUninstaller "$INSTDIR\app\uninstall.exe"
-  WriteRegStr HKLM "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\app\uninstall.exe$\""
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
-  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
+  WriteRegStr HKCU "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\app\uninstall.exe$\""
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
   SetDetailsPrint both
 SectionEnd
 
 Section "Uninstall"
-  SetShellVarContext all
   SetDetailsPrint none
+  ; $INSTDIR in the uninstaller is not reliable: read the value we wrote, else use $EXEDIR\.. .
+  ReadRegStr $INSTDIR HKCU "Software\LinkBotsCs" "InstallDir"
+  ${If} $INSTDIR == ""
+    StrCpy $INSTDIR "$EXEDIR\.."
+  ${EndIf}
+  ; Stop a running shell and its DSH Host (node.exe) / WebView2 children so their files unlock.
+  nsExec::ExecToLog 'taskkill /F /IM LinkBotsCs.exe'
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command $\"Get-CimInstance Win32_Process | Where-Object { ($$_.Name -eq ''node.exe'' -or $$_.Name -eq ''msedgewebview2.exe'') -and ($$_.CommandLine -like ''*$INSTDIR*'' -or $$_.CommandLine -like ''*LinkBotsCs*'') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }$\"'
+  Sleep 800
   Delete "$DESKTOP\LinkBotsCs.lnk"
   Delete "$SMPROGRAMS\LinkBotsCs.lnk"
-  ; The program only: D:\LinkBots\data is the DSH home (sessions, profile, credentials) and stays.
-  RMDir /r "$INSTDIR\app"
-  RMDir "$INSTDIR"
+  ; The whole install root (app + data), then the per-user state the shell wrote. A killed
+  ; process can hold its files for a moment: retry a few times.
+  RMDir /r "$INSTDIR"
+  RMDir /r "$APPDATA\LinkBotsCs"
+  Sleep 1500
+  RMDir /r "$INSTDIR"
+  RMDir /r "$APPDATA\LinkBotsCs"
+  Sleep 1500
+  RMDir /r "$INSTDIR"
+  RMDir /r "$APPDATA\LinkBotsCs"
+  DeleteRegKey HKCU "Software\LinkBotsCs"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs"
+  ; legacy machines that installed an earlier admin build
   DeleteRegKey HKLM "Software\LinkBotsCs"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs"
 SectionEnd
