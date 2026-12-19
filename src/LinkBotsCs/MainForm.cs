@@ -9,22 +9,29 @@ namespace LinkBotsCs;
 
 /// <summary>
 /// The window: a WebView2 that shows DSH's own web interface, after the DSH Host has printed its
-/// authenticated URL. There is no other UI beyond the small status line shown while it starts.
+/// authenticated URL. While it starts the window shows the Electron LinkBots shell's boot page
+/// (LB mark, LinkBot title, progress bar and failure block, see <see cref="BootPage"/>).
 /// </summary>
 public sealed class MainForm : Form
 {
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, Visible = false };
+    // Only the WebView2-unavailable fallback (and the moment before the boot page loads): the boot
+    // page's own colours and opening line, so the hand-over to it does not flash another look.
     private readonly Label _status = new()
     {
         Dock = DockStyle.Fill,
         TextAlign = ContentAlignment.MiddleCenter,
-        Text = "正在启动 LinkBots DSH…",
+        Text = "正在启动…",
+        BackColor = Color.FromArgb(0x0F, 0x11, 0x15),
+        ForeColor = Color.FromArgb(0x98, 0xA1, 0xB3),
     };
 
     private DshHost? _host;
     private bool _closing;
     private string? _appData;
     private string? _dshHome;
+    private bool _showingBoot;
+    private TaskCompletionSource<bool>? _bootNavigation;
     private readonly FlowLayoutPanel _failActions = new()
     {
         Dock = DockStyle.Bottom,
@@ -37,6 +44,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "LinkBots";
+        BackColor = Color.FromArgb(0x0F, 0x11, 0x15); // the boot page's --bg, for the moment before it loads
         Width = 1280;
         Height = 820;
         MinimumSize = new Size(900, 600);
@@ -100,10 +108,25 @@ public sealed class MainForm : Form
     {
         try
         {
-            var appDir = AppContext.BaseDirectory;
             Func<string, string?> env = name => Environment.GetEnvironmentVariable(name);
             var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
             _appData = appData;
+
+            // The startup page is the Electron LinkBots boot page, so the WebView2 comes up first:
+            // it stays up while the Host starts and receives the progress lines.
+            try { await EnsureWebViewAsync(); }
+            catch (Exception error)
+            {
+                throw new InvalidOperationException(
+                    "无法初始化 WebView2（需要先安装 Microsoft Edge WebView2 Runtime）：" + error.Message, error);
+            }
+            if (_closing) return;
+
+            await ShowBootPageAsync();
+            if (_closing) return;
+            PostBootMessage(BootPage.StatusMessage("正在启动 DSH…"));
+
+            var appDir = AppContext.BaseDirectory;
             var dshHome = ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME")
                 ?? ShellPaths.DefaultDshHome(appDir, appData);
             _dshHome = dshHome;
@@ -130,7 +153,6 @@ public sealed class MainForm : Form
             // alone (its profile/manifest already says what it loads).
             if (factory && profileCreated) FactorySeed.Copy(appDir, dshHome);
 
-            _status.Text = "正在启动 DSH…";
             var port = HostPort.Pick(Path.Combine(appData, "host-port.json"));
 
             _host = DshHost.Start(new DshHostOptions
@@ -146,23 +168,41 @@ public sealed class MainForm : Form
 
             var url = await _host.Url.WaitAsync(TimeSpan.FromSeconds(180));
             if (_closing) return;
-            try { await EnsureWebViewAsync(); }
-            catch (Exception error)
-            {
-                throw new InvalidOperationException(
-                    "无法初始化 WebView2（需要先安装 Microsoft Edge WebView2 Runtime）：" + error.Message, error);
-            }
-            if (_closing) return;
-            _failActions.Visible = false;
-            _status.Visible = false;
-            _webView.Visible = true;
-            _webView.BringToFront();
+            _showingBoot = false;
             _webView.CoreWebView2.Navigate(url);
         }
         catch (Exception error)
         {
             if (!_closing) ShowFailure(error);
         }
+    }
+
+    /// <summary>Put the boot page in the WebView2 and wait until it has loaded.</summary>
+    private async Task ShowBootPageAsync()
+    {
+        var core = _webView.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未初始化");
+        var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _bootNavigation = loaded;
+        _webView.Visible = true;
+        _webView.BringToFront();
+        core.Navigate(BootPage.Url);
+        if (!await loaded.Task)
+            throw new InvalidOperationException("无法加载启动页：" + BootPage.Url);
+        _showingBoot = true;
+        _status.Visible = false;
+    }
+
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        var pending = _bootNavigation;
+        if (pending is null) return;
+        _bootNavigation = null;
+        pending.TrySetResult(e.IsSuccess);
+    }
+
+    private void PostBootMessage(string json)
+    {
+        try { _webView.CoreWebView2?.PostWebMessageAsJson(json); } catch { }
     }
 
     private async Task EnsureWebViewAsync()
@@ -173,8 +213,11 @@ public sealed class MainForm : Form
         await _webView.EnsureCoreWebView2Async(environment);
         var core = _webView.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未能初始化");
         core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += OnNewWindowRequested;
         core.WebMessageReceived += OnWebMessage;
+        core.SetVirtualHostNameToFolderMapping(BootPage.Host, BootPage.Folder(AppContext.BaseDirectory),
+            CoreWebView2HostResourceAccessKind.Allow);
         HookAcceleratorKeys();
         await core.AddScriptToExecuteOnDocumentCreatedAsync(PageInjection.InitScript);
     }
@@ -209,12 +252,13 @@ public sealed class MainForm : Form
         OpenExternal(e.Uri);
     }
 
-    // The page's caption buttons and drag strip (PageInjection.FrameScript) post their actions here.
+    // The page's caption buttons and drag strip (PageInjection.FrameScript) and the boot page's
+    // bridge (PageInjection.BootBridgeScript) post their actions here.
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        // Only the Host's own page (the loopback origin) may drive the window: a postMessage from
-        // any other document (an iframe, a page reached by a link) is ignored.
-        if (!DshOutput.IsLoopbackUrl(e.Source)) return;
+        // Only the shell's own pages may drive the window: the Host's loopback origin and the boot
+        // page. A postMessage from any other document (an iframe, a page reached by a link) is ignored.
+        if (!DshOutput.IsLoopbackUrl(e.Source) && !BootPage.IsBootUrl(e.Source)) return;
         string message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         try
@@ -222,14 +266,31 @@ public sealed class MainForm : Form
             using var doc = JsonDocument.Parse(message);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("source", out var source) || source.GetString() != "linkbot-cs-caption"
-                || !root.TryGetProperty("act", out var act)) return;
-            switch (act.GetString())
+                || !root.TryGetProperty("source", out var source)) return;
+            switch (source.GetString())
             {
-                case "min": WindowState = FormWindowState.Minimized; break;
-                case "max": ToggleMaximize(); break;
-                case "close": Close(); break;
-                case "drag": BeginWindowDrag(); break;
+                case "linkbot-cs-caption":
+                    if (!root.TryGetProperty("act", out var act)) return;
+                    switch (act.GetString())
+                    {
+                        case "min": WindowState = FormWindowState.Minimized; break;
+                        case "max": ToggleMaximize(); break;
+                        case "close": Close(); break;
+                        case "drag": BeginWindowDrag(); break;
+                    }
+                    break;
+                case "linkbot-cs-boot":
+                    if (!root.TryGetProperty("cmd", out var cmd)) return;
+                    switch (cmd.GetString())
+                    {
+                        case "retry": _ = RestartAsync(); break;
+                        case "openPath":
+                            var what = root.TryGetProperty("what", out var target) ? target.GetString() : null;
+                            if (what == "logs") OpenPath(Path.Combine(_appData ?? ShellPaths.AppData(null), "logs"));
+                            else if (what == "data") OpenPath(_dshHome ?? DefaultDshHome());
+                            break;
+                    }
+                    break;
             }
         }
         catch { }
@@ -255,6 +316,7 @@ public sealed class MainForm : Form
 
     private static bool IsOwnAddress(string? uri) =>
         DshOutput.IsLoopbackUrl(uri)
+        || BootPage.IsBootUrl(uri)
         || (uri is not null && (uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
                                || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)));
 
@@ -265,12 +327,22 @@ public sealed class MainForm : Form
 
     private void ShowFailure(Exception error)
     {
-        if (IsDisposed || _status.IsDisposed) return;
-        _status.Visible = true;
-        _status.BringToFront();
-        _status.Text = "启动失败：\n" + error.Message;
-        _failActions.Visible = true;
-        _failActions.BringToFront();
+        if (IsDisposed) return;
+        if (_showingBoot)
+        {
+            // The boot page has the Electron shell's failure block (启动失败 + message + buttons).
+            PostBootMessage(BootPage.ErrorMessage(error.Message));
+        }
+        else
+        {
+            // The boot page could not even be loaded (WebView2 missing): fall back to the label.
+            if (_status.IsDisposed) return;
+            _status.Visible = true;
+            _status.BringToFront();
+            _status.Text = "启动失败：\n" + error.Message;
+            _failActions.Visible = true;
+            _failActions.BringToFront();
+        }
         if (_host is not null) { _host.Stop(); _host = null; }
     }
 
@@ -302,9 +374,6 @@ public sealed class MainForm : Form
         {
             _host?.Dispose();
             _host = null;
-            _status.Visible = true;
-            _webView.Visible = false;
-            _status.Text = "正在重新启动 DSH…";
             await StartAsync();
         }
         catch { }

@@ -1,0 +1,11 @@
+/* Window controls over the boot page.
+   The Electron shell gets these from its native titleBarOverlay; here they are HTML like the DSH
+   page's (PageInjection.FrameScript). The boot page's own CSP is style-src 'self', which blocks an
+   injected <style>, so the rules live in this same-origin file and BootChromeScript links it. */
+body { padding-top: 40px !important; box-sizing: border-box !important; }
+
+#linkbot-cs-caption { position: fixed; top: 0; right: 0; height: 40px; display: flex; z-index: 2147483647; }
+#linkbot-cs-caption button { width: 46px; height: 40px; border: 0; margin: 0; padding: 0; background: transparent;
+  color: #98a1b3; font: 16px/1 "Segoe UI", sans-serif; cursor: default; }
+#linkbot-cs-caption button:hover { background: rgba(128,128,128,.18); }
+#linkbot-cs-caption button[data-act="close"]:hover { background: #e81123; color: #fff; }

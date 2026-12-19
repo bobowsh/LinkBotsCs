@@ -52,3 +52,28 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
   - 左上角放大 4 倍：圆角 + 沿圆角的 1px 边（08b-window-border-corner.png）。
   - 最大化（WM_SYSCOMMAND SC_MAXIMIZE）后 PrintWindow 取色左侧仍是 B4B4B4 → 最大化后边界仍在；还原后亦然。
 - Windows 10 没有 DWMWA_WINDOW_CORNER_PREFERENCE，DwmSetWindowAttribute 失败会被忽略，1px 边框与投影仍在（方角）。
+
+## 启动页改用 Electron LinkBots 的 boot 页（2026-12-20）
+
+- 改动：`src/LinkBotsCs/boot/boot.html|boot.css|boot.js` 原样拷自 Electron LinkBots `src/boot`（SHA256 逐字节一致）。
+  C# 壳启动期间由 WebView2 以虚拟主机 `https://linkbotcs.boot/` 载入（`SetVirtualHostNameToFolderMapping`），
+  页面自带的 CSP（`style-src 'self'`）仍允许同源的 boot.css / boot.js。`BootPage` 给出虚拟主机地址与
+  `{text}`/`{error}` 消息；`PageInjection.BootBridgeScript` 提供 `window.linkbot`（onStatus/retry/openPath），
+  用 chrome.webview postMessage 与 MainForm 通信（对齐 Electron preload.cjs）。`PageInjection.BootChromeScript`
+  + `boot/boot-chrome.css` 是 boot 页上的窗口按钮/标题条拖动（Electron 用原生 titleBarOverlay；boot 页 CSP
+  挡住注入的 `<style>`，所以样式放同源 css 由脚本 link 进来），`FrameScript` 在 boot 页跳过。
+  MainForm 的启动顺序改成：起 WebView2 → 载入 boot 页 → 发「正在启动 DSH…」→ 起 DSH Host → 就绪后 Navigate
+  到 DSH URL；失败时把 `{error}` 发到 boot 页显示「启动失败」块（重试/打开日志目录/打开数据目录）。
+- 单测：`dotnet run --project tests\LinkBotsCs.Tests\LinkBotsCs.Tests.csproj -c Release` → 88 passed, 0 failed
+  （新增 BootPage 地址/消息、BootBridgeScript、BootChromeScript、boot 资产已拷到输出、boot.html 内容断言）。
+- 真机走查（`dotnet build` 的 Release exe；隔离 `LINKBOTS_CS_APP_DATA` / `LINKBOTS_CS_DSH_HOME`；
+  `LINKBOTS_CS_RUNTIME_DIR=D:\LinkBots\app\resources\dsh-runtime`、`LINKBOTS_CS_NODE=D:\nodejs\node.exe`；
+  用 cua-driver `launch_app` 起 `wscript.exe` + VBS 设置子进程环境（SW_SHOWNOACTIVATE 4），
+  `get_window_state` 取截图与 UIA 树）：
+  - `09-boot-page.png`：正常启动时 WebView2 里的 Electron boot 页 —— LB 蓝块、LinkBot 标题、
+    「正在启动 DSH…」+ 进度条（动画中）、右上角最小化/最大化/关闭；UIA 树 Document=`https://linkbotcs.boot/boot.html`、
+    ProgressBar「启动进度」、三个窗口按钮。
+  - `09b-boot-failure.png`：`LINKBOTS_CS_RUNTIME_DIR` 指向不存在路径 → 同一 boot 页的失败块：状态「DSH 没有启动起来」、
+    红色进度条、`启动失败` + 错误文本（「找不到 DSH 运行时：…」）+ 重试/打开日志目录/打开数据目录。
+  - 点「重试」回到 boot 页重新启动（缺 runtime 下再次进失败页）；点 boot 页右上角「✕」能关掉窗口。
+  - 正常 runtime 下 boot 页随后导航到 DSH 页面（`http://127.0.0.1:22233/`），主界面与之前一致（标题栏按钮仍在）。

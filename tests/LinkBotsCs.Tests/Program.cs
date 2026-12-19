@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LinkBotsCs;
 
 // A tiny self-contained test runner: no test framework packages, so it builds and runs offline
@@ -179,6 +180,42 @@ try
     {
         WindowBorder.Paint(tg, new Size(1, 1)); // too small for a ring: must not throw
         Check(true, "WindowBorder.Paint tolerates a tiny client area");
+    }
+
+    // ---- BootPage: the Electron LinkBots boot page served over a virtual host ----
+    Check(BootPage.Url == "https://linkbotcs.boot/boot.html", "BootPage.Url is the virtual-host boot page");
+    Check(BootPage.IsBootUrl(BootPage.Url), "BootPage.IsBootUrl accepts the boot page");
+    Check(BootPage.IsBootUrl("https://linkbotcs.boot/boot.css"), "BootPage.IsBootUrl accepts a boot asset");
+    Check(!BootPage.IsBootUrl("https://example.com/boot.html"), "BootPage.IsBootUrl rejects another host");
+    Check(!BootPage.IsBootUrl("http://linkbotcs.boot/boot.html"), "BootPage.IsBootUrl rejects plain http");
+    Check(!BootPage.IsBootUrl("http://127.0.0.1:3600/?token=x"), "BootPage.IsBootUrl rejects a loopback URL");
+    Check(!BootPage.IsBootUrl(null), "BootPage.IsBootUrl rejects null");
+    using (var bootStatus = JsonDocument.Parse(BootPage.StatusMessage("正在启动 DSH…")))
+        Check(bootStatus.RootElement.GetProperty("text").GetString() == "正在启动 DSH…",
+            "BootPage.StatusMessage carries the progress text");
+    using (var bootError = JsonDocument.Parse(BootPage.ErrorMessage("boom")))
+        Check(bootError.RootElement.GetProperty("error").GetString() == "boom",
+            "BootPage.ErrorMessage carries the failure text");
+    Check(PageInjection.BootBridgeScript.Contains("window.linkbot"), "BootBridgeScript defines window.linkbot");
+    Check(PageInjection.BootBridgeScript.Contains("onStatus") && PageInjection.BootBridgeScript.Contains("retry")
+        && PageInjection.BootBridgeScript.Contains("openPath"), "BootBridgeScript exposes onStatus/retry/openPath");
+    Check(PageInjection.InitScript.Contains("window.linkbot"), "InitScript includes the boot bridge");
+    Check(PageInjection.BootChromeScript.Contains("linkbot-cs-caption") && PageInjection.BootChromeScript.Contains("boot-chrome.css"),
+        "BootChromeScript adds the caption buttons over the boot page via boot-chrome.css");
+    Check(PageInjection.FrameScript.Contains("location.hostname === 'linkbotcs.boot'"),
+        "FrameScript leaves the boot page to BootChromeScript (its CSP blocks an injected style)");
+
+    // The three boot page files ship verbatim beside the exe: same bytes as the Electron shell's.
+    var bootDir = BootPage.Folder(AppContext.BaseDirectory);
+    Check(File.Exists(Path.Combine(bootDir, "boot.html")) && File.Exists(Path.Combine(bootDir, "boot.css"))
+        && File.Exists(Path.Combine(bootDir, "boot.js")) && File.Exists(Path.Combine(bootDir, "boot-chrome.css")),
+        "the boot page assets are copied to the output");
+    if (File.Exists(Path.Combine(bootDir, "boot.html")))
+    {
+        var bootHtml = File.ReadAllText(Path.Combine(bootDir, "boot.html"));
+        Check(bootHtml.Contains("class=\"mark\"") && bootHtml.Contains(">LB<") && bootHtml.Contains("<h1>LinkBot</h1>")
+            && bootHtml.Contains("role=\"progressbar\"") && bootHtml.Contains("启动失败"),
+            "boot.html is the Electron boot page (LB mark, LinkBot title, progress bar, failure block)");
     }
 }
 finally

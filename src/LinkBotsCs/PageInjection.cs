@@ -51,6 +51,7 @@ public static class PageInjection
     /// </summary>
     public const string FrameScript = """
         (() => {
+          if (location.hostname === 'linkbotcs.boot') return; // the boot page has BootChromeScript
           const HEIGHT = 40;
           const mark = () => {
             const root = document.documentElement;
@@ -100,6 +101,76 @@ public static class PageInjection
         })();
         """;
 
+    /// <summary>
+    /// The boot page's bridge: the Electron shell exposes <c>window.linkbot</c> from its preload.
+    /// <c>onStatus(listener)</c> receives <c>{text}</c> progress lines and <c>{error}</c> failures,
+    /// <c>retry()</c> starts the Host again, <c>openPath('logs'|'data')</c> opens a folder. Here the
+    /// page's chrome.webview postMessage pair carries the same calls; MainForm answers them.
+    /// </summary>
+    public const string BootBridgeScript = """
+        (() => {
+          const listeners = [];
+          try {
+            window.chrome.webview.addEventListener('message', (event) => {
+              let payload = event.data;
+              if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { return; } }
+              for (const listener of listeners.slice()) { try { listener(payload); } catch {} }
+            });
+          } catch {}
+          const post = (message) => { try { window.chrome.webview.postMessage(JSON.stringify(message)); } catch {} };
+          window.linkbot = {
+            onStatus(listener) {
+              listeners.push(listener);
+              return () => { const i = listeners.indexOf(listener); if (i >= 0) listeners.splice(i, 1); };
+            },
+            retry() { post({ source: 'linkbot-cs-boot', cmd: 'retry' }); return Promise.resolve(); },
+            openPath(what) { post({ source: 'linkbot-cs-boot', cmd: 'openPath', what }); return Promise.resolve(); },
+          };
+        })();
+        """;
+
+    /// <summary>
+    /// The window's caption buttons and drag strip over the boot page. The Electron shell gets
+    /// them from its native titleBarOverlay; here they are HTML like FrameScript's, but the boot
+    /// page's CSP (style-src 'self') blocks an injected &lt;style&gt;, so the rules come from the
+    /// same-origin boot-chrome.css this script links.
+    /// </summary>
+    public const string BootChromeScript = """
+        (() => {
+          if (location.hostname !== 'linkbotcs.boot') return;
+          const post = (act) => { try { window.chrome.webview.postMessage(JSON.stringify({ source: 'linkbot-cs-caption', act })); } catch {} };
+          const isControl = (el) => !!(el && el.closest && el.closest('button, a, input, select, textarea, [role="button"], [contenteditable]'));
+          const add = () => {
+            if (!document.body || document.getElementById('linkbot-cs-caption')) return;
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = '/boot-chrome.css';
+            document.head.appendChild(link);
+            const box = document.createElement('div');
+            box.id = 'linkbot-cs-caption';
+            box.innerHTML = '<button data-act="min" title="最小化">&#x2212;</button>'
+              + '<button data-act="max" title="最大化">&#x25A1;</button>'
+              + '<button data-act="close" title="关闭">&#x2715;</button>';
+            box.addEventListener('click', (e) => {
+              const b = e.target.closest && e.target.closest('button[data-act]');
+              if (b) post(b.getAttribute('data-act'));
+            });
+            document.body.appendChild(box);
+          };
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, { once: true });
+          add();
+          document.addEventListener('mousedown', (e) => {
+            if (e.button !== 0 || e.clientY > 40) return;
+            if (isControl(e.target)) return;
+            post('drag');
+          });
+          document.addEventListener('dblclick', (e) => {
+            if (e.clientY > 40 || isControl(e.target)) return;
+            post('max');
+          });
+        })();
+        """;
+
     /// <summary>All the page scripts, in order.</summary>
-    public static string InitScript => DesktopMarkerScript + "\n" + HideOfficialEntriesScript + "\n" + FrameScript;
+    public static string InitScript => DesktopMarkerScript + "\n" + HideOfficialEntriesScript + "\n" + FrameScript + "\n" + BootBridgeScript + "\n" + BootChromeScript;
 }
