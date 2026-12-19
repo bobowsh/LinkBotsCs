@@ -6,10 +6,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -RuntimeDir D:\path\dsh-runtime -NodeExe C:\path\node.exe
 #
 # The installer is dist\LinkBotsCs-Setup.exe (NSIS; default root D:\LinkBots, app\ + data\).
+# It carries ONE 7z payload (fast to unpack with the bundled 7za.exe) instead of tens of thousands
+# of loose files - NSIS writing that many files one by one was very slow.
 param(
   [string]$RuntimeDir = '',
   [string]$NodeExe = '',
   [string]$OutFile = '',
+  [string]$SevenZip = '',
   [string]$FactoryPluginsDir = 'D:\LinkBots\data\profiles\linkbot\node_modules',
   [string]$FactorySkillsDir = 'D:\LinkBots\data\skills',
   [string]$OfficeCliDir = 'D:\nodejs\node_modules\officecli',
@@ -32,34 +35,40 @@ if (-not (Test-Path (Join-Path $RuntimeDir 'node_modules\@deepseek-ai\dsh\packag
 if (-not $NodeExe) { $NodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source }
 if (-not $NodeExe -or -not (Test-Path $NodeExe)) { throw 'node.exe not found. Pass -NodeExe <path to node.exe>.' }
 
+if (-not $SevenZip) {
+  $SevenZip = @('D:\LinkBots\app\resources\tools\7za.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $SevenZip) { $SevenZip = (Get-Command 7za.exe -ErrorAction SilentlyContinue).Source }
+}
+if (-not $SevenZip -or -not (Test-Path $SevenZip)) { throw '7za.exe not found. Pass -SevenZip <path to 7za.exe>.' }
+
 if (-not $OutFile) { $OutFile = Join-Path $root 'dist\LinkBotsCs-Setup.exe' }
 
 Write-Host "runtime: $RuntimeDir"
 Write-Host "node:    $NodeExe"
+Write-Host "7za:     $SevenZip"
 
 dotnet publish (Join-Path $root 'src\LinkBotsCs\LinkBotsCs.csproj') -c Release -o (Join-Path $root 'dist\app')
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed: $LASTEXITCODE" }
 
 $stage = Join-Path $root 'dist\stage'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Path (Join-Path $stage 'app') | Out-Null
-New-Item -ItemType Directory -Path (Join-Path $stage 'runtime') | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $stage 'app\runtime') -Force | Out-Null
 
 Copy-Item -Path (Join-Path $root 'dist\app\*') -Destination (Join-Path $stage 'app') -Recurse -Force
-Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $stage 'runtime\node.exe') -Force
+Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $stage 'app\runtime\node.exe') -Force
 
 # The runtime is thousands of files and ~1.6 GB: robocopy is much faster than Copy-Item here.
 $rc = Start-Process -FilePath 'robocopy' -ArgumentList @(
   "`"$RuntimeDir`"",
-  "`"$(Join-Path $stage 'runtime\dsh-runtime')`"",
+  "`"$(Join-Path $stage 'app\runtime\dsh-runtime')`"",
   '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'
 ) -Wait -PassThru -NoNewWindow
 if ($rc.ExitCode -ge 8) { throw "robocopy failed: $($rc.ExitCode)" }
 
-$stageRuntime = Join-Path $stage 'runtime\dsh-runtime'
+$stageRuntime = Join-Path $stage 'app\runtime\dsh-runtime'
 
-# Prune the runtime (drop LibreOffice, electron, maps/docs/tests, other-platform prebuilds) and
-# apply the patches LinkBots applies (collapsed-sidebar rail; and the office rows off).
+# Prune the runtime (drop LibreOffice, electron, maps/docs/tests, other-platform prebuilds, nested
+# zod copies) and apply the patches LinkBots applies (collapsed-sidebar rail; office rows off).
 & $NodeExe (Join-Path $root 'scripts\prune-dsh-runtime.mjs') $stageRuntime
 if ($LASTEXITCODE -ne 0) { throw "prune-dsh-runtime failed: $LASTEXITCODE" }
 & $NodeExe (Join-Path $root 'scripts\patch-dsh-runtime.mjs') $stageRuntime
@@ -102,6 +111,15 @@ $cmd = "@echo off`r`n`"%~dp0..\..\runtime\node.exe`" `"%~dp0officecli.js`" %*`r`
 Set-Content -Path (Join-Path $stage 'app\officecli\bin\officecli.cmd') -Value $cmd -Encoding ASCII
 
 Write-Host 'factory payload staged'
+
+# One solid 7z payload: a single file to copy, then 7za unpacks the tree quickly at install time.
+$payload = Join-Path $root 'dist\payload.7z'
+if (Test-Path $payload) { Remove-Item $payload -Force }
+Write-Host 'packing payload.7z ...'
+$pack = Start-Process -FilePath $SevenZip -ArgumentList @('a', '-t7z', '-mx=5', "`"$payload`"", '*', '-bsp0', '-bso0') -WorkingDirectory $stage -Wait -PassThru -NoNewWindow
+if ($pack.ExitCode -ne 0) { throw "7za payload failed: $($pack.ExitCode)" }
+Copy-Item -LiteralPath $payload -Destination (Join-Path $stage 'payload.7z') -Force
+Copy-Item -LiteralPath $SevenZip -Destination (Join-Path $stage '7za.exe') -Force
 
 $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
 if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source }

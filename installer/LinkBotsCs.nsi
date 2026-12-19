@@ -1,17 +1,20 @@
-; LinkBotsCs NSIS installer.
+﻿; LinkBotsCs NSIS installer.
 ;
-; Installs the WinForms shell and the DSH runtime it ships (runtime\node.exe + runtime\dsh-runtime).
-; Layout: install root D:\LinkBots, with
-;   D:\LinkBots\app  - LinkBotsCs.exe and its files (runtime\ under it)
+; Installs the WinForms shell and the DSH runtime it ships. Layout: install root D:\LinkBots, with
+;   D:\LinkBots\app  - LinkBotsCs.exe and its files (runtime\ under it, factory + officecli beside)
 ;   D:\LinkBots\data - the DSH home (the shell's default DSH_HOME)
 ;
-; Built by scripts\build-installer.ps1, which stages:
-;   <stage>\app\...                     -> $INSTDIR\app         (LinkBotsCs.exe and its files)
-;   <stage>\runtime\node.exe            -> $INSTDIR\app\runtime
-;   <stage>\runtime\dsh-runtime\...     -> $INSTDIR\app\runtime\dsh-runtime
+; The payload travels as ONE 7z archive (built by scripts\build-installer.ps1) and is unpacked with
+; the bundled 7za.exe: NSIS extracting tens of thousands of small files one by one is very slow,
+; while one 7z archive is a single copy plus a fast multi-threaded unpack.
+;
+; Staged by the build script:
+;   <stage>\payload.7z   -> $PLUGINSDIR\payload.7z   (the whole install tree: app\...)
+;   <stage>\7za.exe      -> $PLUGINSDIR\7za.exe
 
 Unicode true
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 !ifndef STAGE_DIR
   !define STAGE_DIR "..\dist\stage"
@@ -28,8 +31,10 @@ OutFile "${OUT_FILE}"
 InstallDir "D:\LinkBots"
 InstallDirRegKey HKLM "Software\LinkBotsCs" "InstallDir"
 RequestExecutionLevel admin
-ShowInstDetails show
-ShowUnInstDetails show
+; No per-file detail lines: printing every extracted file is itself slow, and the payload is one
+; archive now, so the progress bar is the feedback.
+ShowInstDetails nevershow
+ShowUnInstDetails nevershow
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -45,12 +50,27 @@ Section "LinkBotsCs" SecInstall
   ; The installer elevates (admin): shortcuts and registry entries belong to all users, not the
   ; admin account the elevation ran as.
   SetShellVarContext all
-  SetOutPath "$INSTDIR\app"
-  File /r "${STAGE_DIR}\app\*.*"
-  SetOutPath "$INSTDIR\app\runtime"
-  File /r "${STAGE_DIR}\runtime\*.*"
-  CreateDirectory "$INSTDIR\data"
+  SetDetailsPrint none
 
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "/oname=$PLUGINSDIR\payload.7z" "${STAGE_DIR}\payload.7z"
+  File "/oname=$PLUGINSDIR\7za.exe" "${STAGE_DIR}\7za.exe"
+
+  CreateDirectory "$INSTDIR"
+  DetailPrint "正在解压…"
+  nsExec::ExecToLog '"$PLUGINSDIR\7za.exe" x "$PLUGINSDIR\payload.7z" -o"$INSTDIR" -y -bso0 -bsp0'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP|MB_OK "解压安装文件失败（7z 退出码 $0）。请检查磁盘空间后重试。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\app\LinkBotsCs.exe"
+    MessageBox MB_ICONSTOP|MB_OK "安装不完整：没有找到 $INSTDIR\app\LinkBotsCs.exe。请检查磁盘空间后重试。"
+    Abort
+  ${EndIf}
+
+  CreateDirectory "$INSTDIR\data"
   CreateDirectory "$SMPROGRAMS"
   CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe"
   CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe"
@@ -63,10 +83,12 @@ Section "LinkBotsCs" SecInstall
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\app\uninstall.exe$\""
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
+  SetDetailsPrint both
 SectionEnd
 
 Section "Uninstall"
   SetShellVarContext all
+  SetDetailsPrint none
   Delete "$DESKTOP\LinkBotsCs.lnk"
   Delete "$SMPROGRAMS\LinkBotsCs.lnk"
   ; The program only: D:\LinkBots\data is the DSH home (sessions, profile, credentials) and stays.
