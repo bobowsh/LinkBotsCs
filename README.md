@@ -10,7 +10,7 @@ LinkBots 的 C# 轻量桌面版壳：一个 WinForms + WebView2 的 Windows 桌�
 
 - Windows 10/11 x64
 - Microsoft Edge WebView2 Runtime（Windows 11 / 新版 Edge 通常已带；安装包未内置 WebView2 Runtime，缺了会在启动时报错提示）
-- 安装包需要管理员权限：默认装到 `D:\LinkBots-cs`，卸载项与快捷方式写 HKLM / 所有用户
+- 安装包需要管理员权限：默认装到 `D:\LinkBots`（`app\` 程序 + `data\` DSH home），卸载项与快捷方式写 HKLM / 所有用户
 
 ## 架构
 
@@ -50,10 +50,11 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 
 - 运行时默认取 `D:\LinkBots\app\resources\dsh-runtime`（LinkBots 已装好的那份，版本 0.2.2-rc.5），`node.exe` 默认取 PATH 上的 `node.exe`（需 >= 24.9）。
   可以用 `-RuntimeDir` / `-NodeExe` 指定别的路径。
-- 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots-cs`：
-  - `LinkBotsCs.exe` 及依赖
-  - `runtime\node.exe`
-  - `runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
+- 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots`：
+  - `D:\LinkBots\app\LinkBotsCs.exe` 及依赖
+  - `D:\LinkBots\app\runtime\node.exe`
+  - `D:\LinkBots\app\runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
+  - `D:\LinkBots\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）
 - 安装后程序完全独立：不再需要 LinkBots 或系统 Node。
 
 ### 开发时直接跑（不装安装包）
@@ -73,7 +74,7 @@ dotnet run --project src\LinkBotsCs -c Release
 | `LINKBOTS_CS_RUNTIME_DIR` | DSH 运行时目录（含 `node_modules\@deepseek-ai\dsh`） | `<exe 目录>\runtime\dsh-runtime`，再 `runtime\` |
 | `LINKBOTS_CS_NODE` | node.exe 路径 | `<exe 目录>\runtime\node.exe`，再 PATH 上的 node.exe |
 | `LINKBOTS_CS_APP_DATA` | 壳自己的状态目录（host-port.json、logs、WebView2 数据） | `%APPDATA%\LinkBotsCs` |
-| `LINKBOTS_CS_DSH_HOME` | DSH home | `%APPDATA%\LinkBotsCs\data` |
+| `LINKBOTS_CS_DSH_HOME` | DSH home | 装到 `<root>\app` 时取同级 `<root>\data`（即 `D:\LinkBots\data`）；否则 `%APPDATA%\LinkBotsCs\data` |
 | `LINKBOTS_CS_WORKSPACE` | 默认工作区 | `<DSH home>\workspace` |
 
 也兼容 Electron 壳的旧环境变量名：`LINKBOT_DSH_HOME`、`LINKBOT_WORKSPACE`、`LINKBOT_NODE`、`LINKBOT_RUNTIME_DIR`、`LINKBOT_USER_DATA`（分别对应上表 5 项）；两个都设时 `LINKBOTS_CS_*` 优先。
@@ -83,8 +84,8 @@ dotnet run --project src\LinkBotsCs -c Release
 | 项 | 位置 |
 |---|---|
 | 壳状态（端口、日志、WebView2 数据） | `%APPDATA%\LinkBotsCs\`（`host-port.json`、`logs\host.log`、`WebView2\`） |
-| DSH home（会话、profile、凭据） | `%APPDATA%\LinkBotsCs\data` |
-| profile | `%APPDATA%\LinkBotsCs\data\profiles\linkbot`（首次启动按 LinkBots 的 bundle 自动生成） |
+| DSH home（会话、profile、凭据） | `D:\LinkBots\data`（安装版；装在别的 `<root>\app` 时是同级的 `<root>\data`） |
+| profile | `<DSH home>\profiles\linkbot`（首次启动按 LinkBots 的 bundle 自动生成） |
 
 多开：可以同时开多个 LinkBotsCs（各自用自己的回环端口、都能载入界面）；它们共用 `%APPDATA%\LinkBotsCs` 下的
 `host-port.json` / `logs\host.log` / `WebView2\`，其中 `host-port.json` 只记最后启动的那个端口。

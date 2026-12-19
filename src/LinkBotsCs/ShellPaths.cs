@@ -59,6 +59,22 @@ public static class ShellPaths
     public static string DshHome(string appData, string? envValue) =>
         string.IsNullOrWhiteSpace(envValue) ? Path.Combine(appData, "data") : envValue;
 
+    /// <summary>
+    /// The default DSH home of an installed shell: the <c>data</c> folder beside <c>app</c> — an
+    /// exe in <c>D:\LinkBots\app</c> gets <c>D:\LinkBots\data</c>. Anywhere else (a dev run) it is
+    /// &lt;appData&gt;\data.
+    /// </summary>
+    public static string DefaultDshHome(string appDir, string appData)
+    {
+        var trimmed = appDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(Path.GetFileName(trimmed), "app", StringComparison.OrdinalIgnoreCase))
+        {
+            var parent = Path.GetDirectoryName(trimmed);
+            if (!string.IsNullOrEmpty(parent)) return Path.Combine(parent, "data");
+        }
+        return Path.Combine(appData, "data");
+    }
+
     /// <summary>The default workspace: LINKBOTS_CS_WORKSPACE, else &lt;dshHome&gt;\workspace.</summary>
     public static string Workspace(string dshHome, string? envValue) =>
         string.IsNullOrWhiteSpace(envValue) ? Path.Combine(dshHome, "workspace") : envValue;

@@ -76,6 +76,12 @@ try
 
     Check(ShellPaths.DshHome("C:\\appdata", null) == Path.Combine("C:\\appdata", "data"), "DshHome defaults under appData");
     Check(ShellPaths.DshHome("C:\\appdata", "D:\\mydsh") == "D:\\mydsh", "DshHome honours the override");
+    Check(ShellPaths.DefaultDshHome("D:\\LinkBots\\app", "C:\\appdata") == "D:\\LinkBots\\data",
+        "DefaultDshHome: the app folder gets its data sibling");
+    Check(ShellPaths.DefaultDshHome("D:\\LinkBots\\app\\", "C:\\appdata") == "D:\\LinkBots\\data",
+        "DefaultDshHome tolerates a trailing separator");
+    Check(ShellPaths.DefaultDshHome("C:\\dev\\dist", "C:\\appdata") == Path.Combine("C:\\appdata", "data"),
+        "DefaultDshHome falls back to appData for a non-app folder");
     Check(ShellPaths.Workspace("D:\\mydsh", null) == Path.Combine("D:\\mydsh", "workspace"), "Workspace defaults under the DSH home");
     Check(ShellPaths.Workspace("D:\\mydsh", "E:\\ws") == "E:\\ws", "Workspace honours the override");
     Check(ShellPaths.AppData("E:\\state") == "E:\\state", "AppData honours the override");

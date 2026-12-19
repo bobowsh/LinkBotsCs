@@ -75,7 +75,8 @@ public sealed class MainForm : Form
             Func<string, string?> env = name => Environment.GetEnvironmentVariable(name);
             var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
             _appData = appData;
-            var dshHome = ShellPaths.DshHome(appData, ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME"));
+            var dshHome = ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME")
+                ?? ShellPaths.DefaultDshHome(appDir, appData);
             _dshHome = dshHome;
             var workspace = ShellPaths.Workspace(dshHome, ShellPaths.FirstEnv(env, "LINKBOTS_CS_WORKSPACE", "LINKBOT_WORKSPACE"));
 
@@ -243,7 +244,8 @@ public sealed class MainForm : Form
     {
         Func<string, string?> env = name => Environment.GetEnvironmentVariable(name);
         var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
-        return ShellPaths.DshHome(appData, ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME"));
+        return ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME")
+            ?? ShellPaths.DefaultDshHome(AppContext.BaseDirectory, appData);
     }
 
     private static void OpenPath(string path)
