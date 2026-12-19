@@ -28,4 +28,12 @@
     <None Include="..\..\lib\WebView2\WebView2Loader.dll" Link="WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The startup page: the Electron LinkBots boot page, copied verbatim (LB mark, LinkBot title,
+       progress bar, failure block). Served from boot\ beside the exe over a virtual host name. -->
+  <ItemGroup>
+    <Content Include="boot\boot.html;boot\boot.css;boot\boot.js;boot\boot-chrome.css">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

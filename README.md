@@ -28,7 +28,8 @@ Electron 壳用 host.mjs + 进程间 IPC 拿到地址；这里直接跑同一个
 
 | 路径 | 作用 |
 |---|---|
-| `src/LinkBotsCs/` | WinForms 壳：`MainForm`（WebView2 窗口）、`DshHost`（拉起/停止 DSH）、`ShellPaths`（路径与运行时定位）、`HostPort`（固定端口）、`DshOutput`（读 URL / 脱敏）、`ProfileBootstrap`（首次生成 linkbot profile） |
+| `src/LinkBotsCs/` | WinForms 壳：`MainForm`（WebView2 窗口）、`DshHost`（拉起/停止 DSH）、`ShellPaths`（路径与运行时定位）、`HostPort`（固定端口）、`DshOutput`（读 URL / 脱敏）、`ProfileBootstrap`（首次生成 linkbot profile）、`BootPage`（启动页） |
+| `src/LinkBotsCs/boot/` | 启动页：Electron LinkBots `src/boot` 的 `boot.html`/`boot.css`/`boot.js`（原样）+ 壳补的 `boot-chrome.css`（boot 页上的窗口按钮/标题条）；启动期间由 WebView2 以 `https://linkbotcs.boot/boot.html` 显示 |
 | `tests/LinkBotsCs.Tests/` | 自带的小测试 runner，`dotnet run --project tests\LinkBotsCs.Tests -c Release` |
 | `lib/WebView2/` | WebView2 SDK 1.0.1108.44 的 Core/WinForms/WebView2Loader（与 CodeMate 用的同一份） |
 | `installer/LinkBotsCs.nsi` | NSIS 安装包脚本（把 `runtime\` 一起装上） |
@@ -103,6 +104,8 @@ dotnet run --project src\LinkBotsCs -c Release
 ## 与 Electron 壳 LinkBots 的关系
 
 - 同一个 DSH Web 界面（同一个 `linkbot` profile 名和同一套 DSH bundle）；数据目录各自独立。
+- 启动期间窗口显示 Electron 版 LinkBots 的启动页（`src/boot`：LB 标记 + LinkBot 标题 + 进度条 + 启动失败页），
+  由 WebView2 通过虚拟主机 `linkbotcs.boot` 载入 `boot\boot.html`。
 - 壳的职责一样：准备运行时 → 选固定回环端口 → 拉起 DSH Host → 开窗口加载带 token 的地址。
 - 少了 Electron；多了自带运行时和 NSIS 安装包。
 - 与 Electron 壳各用各的状态目录（`%APPDATA%\LinkBotsCs` vs `%APPDATA%\LinkBot`），互不干扰。
