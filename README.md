@@ -4,7 +4,13 @@ LinkBots 的 C# 轻量桌面版壳：一个 WinForms + WebView2 的 Windows 桌�
 
 - 参照 `E:\dsbot-work\CodeMate-dsh.VS2015` 的 DshHost / WebView2 做法（DshHost 拉起 DSH，WebView2 承载页面）。
 - 完全独立：安装包自带一份 DSH 运行时（`node.exe` + `dsh-runtime`），不引入 Electron，也不依赖已安装的 LinkBots。
-- 界面就是 DSH 自己的 Web 前端，和 Electron 壳 LinkBots 是同一个界面：profile 名 `linkbot`，bundle 为 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app`。
+- 界面就是 DSH 自己的 Web 前端（和 Electron 壳 LinkBots 是同一个 DSH Web 界面）：profile 名 `linkbot`，默认 bundle 为 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app`。Electron 壳的 linkbot profile 里用户另装的插件（如 dsh-bots）在 LinkBotsCs 的数据目录里是独立的，需要时在 LinkBotsCs 的 linkbot profile 里照常安装。
+
+## 前置条件
+
+- Windows 10/11 x64
+- Microsoft Edge WebView2 Runtime（Windows 11 / 新版 Edge 通常已带；安装包未内置 WebView2 Runtime，缺了会在启动时报错提示）
+- 安装包需要管理员权限：默认装到 `D:\LinkBots-cs`，卸载项与快捷方式写 HKLM / 所有用户
 
 ## 架构
 
@@ -78,9 +84,12 @@ dotnet run --project src\LinkBotsCs -c Release
 | DSH home（会话、profile、凭据） | `%APPDATA%\LinkBotsCs\data` |
 | profile | `%APPDATA%\LinkBotsCs\data\profiles\linkbot`（首次启动按 LinkBots 的 bundle 自动生成） |
 
+多开：可以同时开多个 LinkBotsCs（各自用自己的回环端口、都能载入界面）；它们共用 `%APPDATA%\LinkBotsCs` 下的
+`host-port.json` / `logs\host.log` / `WebView2\`，其中 `host-port.json` 只记最后启动的那个端口。
+
 ## 与 Electron 壳 LinkBots 的关系
 
-- 同一个 DSH Web 界面、同一个 `linkbot` profile 和 bundle。
+- 同一个 DSH Web 界面（同一个 `linkbot` profile 名和同一套 DSH bundle）；数据目录各自独立。
 - 壳的职责一样：准备运行时 → 选固定回环端口 → 拉起 DSH Host → 开窗口加载带 token 的地址。
 - 少了 Electron；多了自带运行时和 NSIS 安装包。
 - 与 Electron 壳各用各的状态目录（`%APPDATA%\LinkBotsCs` vs `%APPDATA%\LinkBot`），互不干扰。

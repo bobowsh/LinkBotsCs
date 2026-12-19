@@ -19,6 +19,7 @@ public sealed class MainForm : Form
     };
 
     private DshHost? _host;
+    private bool _closing;
 
     public MainForm()
     {
@@ -32,7 +33,7 @@ public sealed class MainForm : Form
         Controls.Add(_status);
 
         Shown += async (_, _) => await StartAsync();
-        FormClosing += (_, _) => _host?.Dispose();
+        FormClosing += (_, _) => { _closing = true; _host?.Dispose(); };
     }
 
     private async Task StartAsync()
@@ -75,7 +76,14 @@ public sealed class MainForm : Form
             });
 
             var url = await _host.Url.WaitAsync(TimeSpan.FromSeconds(180));
-            await EnsureWebViewAsync();
+            if (_closing) return;
+            try { await EnsureWebViewAsync(); }
+            catch (Exception error)
+            {
+                throw new InvalidOperationException(
+                    "无法初始化 WebView2（需要先安装 Microsoft Edge WebView2 Runtime）：" + error.Message, error);
+            }
+            if (_closing) return;
             _status.Visible = false;
             _webView.Visible = true;
             _webView.BringToFront();
@@ -83,7 +91,7 @@ public sealed class MainForm : Form
         }
         catch (Exception error)
         {
-            ShowFailure(error);
+            if (!_closing) ShowFailure(error);
         }
     }
 
@@ -126,6 +134,7 @@ public sealed class MainForm : Form
 
     private void ShowFailure(Exception error)
     {
+        if (IsDisposed || _status.IsDisposed) return;
         _status.Visible = true;
         _status.BringToFront();
         _status.Text = "启动失败：\n" + error.Message;

@@ -24,7 +24,7 @@ Unicode true
 Name "${APP_NAME}"
 OutFile "${OUT_FILE}"
 InstallDir "D:\LinkBots-cs"
-InstallDirRegKey HKCU "Software\LinkBotsCs" "InstallDir"
+InstallDirRegKey HKLM "Software\LinkBotsCs" "InstallDir"
 RequestExecutionLevel admin
 ShowInstDetails show
 ShowUnInstDetails show
@@ -40,6 +40,9 @@ ShowUnInstDetails show
 
 Section "LinkBotsCs" SecInstall
   SectionIn RO
+  ; The installer elevates (admin): shortcuts and registry entries belong to all users, not the
+  ; admin account the elevation ran as.
+  SetShellVarContext all
   SetOutPath "$INSTDIR"
   File /r "${STAGE_DIR}\app\*.*"
   SetOutPath "$INSTDIR\runtime"
@@ -50,19 +53,20 @@ Section "LinkBotsCs" SecInstall
   CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\LinkBotsCs.exe"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
+  WriteRegStr HKLM "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "NoRepair" 1
 SectionEnd
 
 Section "Uninstall"
+  SetShellVarContext all
   Delete "$DESKTOP\LinkBotsCs.lnk"
   Delete "$SMPROGRAMS\LinkBotsCs.lnk"
   RMDir /r "$INSTDIR"
-  DeleteRegKey HKCU "Software\LinkBotsCs"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs"
+  DeleteRegKey HKLM "Software\LinkBotsCs"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs"
 SectionEnd

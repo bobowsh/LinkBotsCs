@@ -9,3 +9,6 @@ runtime/
 # IDE / user files
 .vs/
 *.user
+
+# per-task git worktrees the task board creates under the project folder
+.worktrees/
