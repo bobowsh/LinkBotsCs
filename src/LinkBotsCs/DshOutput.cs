@@ -20,13 +20,19 @@ public static partial class DshOutput
     public static bool IsLoopbackUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsLoopback;
 
-    /// <summary>Hide the launch token from anything that gets logged or shown.</summary>
+    /// <summary>Hide the launch token (and any basic-auth user:pass) from anything that gets logged or shown.</summary>
     public static string Redact(string? text) =>
-        string.IsNullOrEmpty(text) ? string.Empty : TokenPattern().Replace(text, "$1<hidden>");
+        string.IsNullOrEmpty(text)
+            ? string.Empty
+            : CredentialPattern().Replace(TokenPattern().Replace(text, "$1<hidden>"), "$1<hidden>@");
 
     [GeneratedRegex(@"dsh web:\s*(https?://\S+)")]
     private static partial Regex UrlLine();
 
     [GeneratedRegex(@"([?&]token=)[^&\s]+")]
     private static partial Regex TokenPattern();
+
+    // https://user:pass@host -> https://<hidden>@host (same rule as the Electron shell's host-process.mjs).
+    [GeneratedRegex(@"((?:https?|socks(?:4a?|5h?)?)://)[^/\s""'<>@]+@", RegexOptions.IgnoreCase)]
+    private static partial Regex CredentialPattern();
 }

@@ -128,12 +128,20 @@ public sealed class DshHost : IDisposable
         lock (_gate) return DshOutput.Redact(_stderr.ToString()).Trim();
     }
 
+    private const long MaxLogBytes = 8 * 1024 * 1024; // rotate host.log -> host.log.1 past this, as the Electron shell does
+
     private void Log(string text)
     {
         if (_logFile is null) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!);
+            try
+            {
+                if (File.Exists(_logFile) && new FileInfo(_logFile).Length > MaxLogBytes)
+                    File.Move(_logFile, _logFile + ".1", overwrite: true);
+            }
+            catch { }
             File.AppendAllText(_logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n");
         }
         catch { }

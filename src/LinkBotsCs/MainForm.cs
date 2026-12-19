@@ -23,6 +23,15 @@ public sealed class MainForm : Form
     private DshHost? _host;
     private bool _closing;
     private string? _appData;
+    private string? _dshHome;
+    private readonly FlowLayoutPanel _failActions = new()
+    {
+        Dock = DockStyle.Bottom,
+        Height = 48,
+        Visible = false,
+        FlowDirection = FlowDirection.LeftToRight,
+        Padding = new Padding(8),
+    };
 
     public MainForm()
     {
@@ -36,8 +45,19 @@ public sealed class MainForm : Form
         FormBorderStyle = FormBorderStyle.None;
         MaximizedBounds = Screen.FromControl(this).WorkingArea;
 
+        var retry = new Button { Text = "重试", AutoSize = true };
+        retry.Click += async (_, _) => { _failActions.Visible = false; _status.Text = "正在重新启动 LinkBots DSH…"; await RestartAsync(); };
+        var openLogs = new Button { Text = "打开日志目录", AutoSize = true };
+        openLogs.Click += (_, _) => OpenPath(Path.Combine(_appData ?? ShellPaths.AppData(null), "logs"));
+        var openData = new Button { Text = "打开数据目录", AutoSize = true };
+        openData.Click += (_, _) => OpenPath(_dshHome ?? DefaultDshHome());
+        _failActions.Controls.Add(retry);
+        _failActions.Controls.Add(openLogs);
+        _failActions.Controls.Add(openData);
+
         Controls.Add(_webView);
         Controls.Add(_status);
+        Controls.Add(_failActions);
 
         Shown += async (_, _) => await StartAsync();
         FormClosing += (_, _) => { _closing = true; _host?.Dispose(); };
@@ -52,6 +72,7 @@ public sealed class MainForm : Form
             var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
             _appData = appData;
             var dshHome = ShellPaths.DshHome(appData, ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME"));
+            _dshHome = dshHome;
             var workspace = ShellPaths.Workspace(dshHome, ShellPaths.FirstEnv(env, "LINKBOTS_CS_WORKSPACE", "LINKBOT_WORKSPACE"));
 
             var runtimeCandidates = new List<string?> { ShellPaths.FirstEnv(env, "LINKBOTS_CS_RUNTIME_DIR", "LINKBOT_RUNTIME_DIR") };
@@ -93,6 +114,7 @@ public sealed class MainForm : Form
                     "无法初始化 WebView2（需要先安装 Microsoft Edge WebView2 Runtime）：" + error.Message, error);
             }
             if (_closing) return;
+            _failActions.Visible = false;
             _status.Visible = false;
             _webView.Visible = true;
             _webView.BringToFront();
@@ -190,6 +212,70 @@ public sealed class MainForm : Form
         _status.Visible = true;
         _status.BringToFront();
         _status.Text = "启动失败：\n" + error.Message;
-        if (_host is not null) _host.Stop();
+        _failActions.Visible = true;
+        _failActions.BringToFront();
+        if (_host is not null) { _host.Stop(); _host = null; }
+    }
+
+    private string DefaultDshHome()
+    {
+        Func<string, string?> env = name => Environment.GetEnvironmentVariable(name);
+        var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
+        return ShellPaths.DshHome(appData, ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME"));
+    }
+
+    private static void OpenPath(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private async Task RestartAsync()
+    {
+        try
+        {
+            _host?.Dispose();
+            _host = null;
+            _status.Visible = true;
+            _webView.Visible = false;
+            _status.Text = "正在重新启动 DSH…";
+            await StartAsync();
+        }
+        catch { }
+    }
+
+    private bool _fullScreen;
+
+    private void ToggleFullScreen()
+    {
+        _fullScreen = !_fullScreen;
+        MaximizedBounds = _fullScreen ? Screen.FromControl(this).Bounds : Screen.FromControl(this).WorkingArea;
+        WindowState = _fullScreen ? FormWindowState.Maximized : FormWindowState.Normal;
+    }
+
+    // Same shortcuts the Electron shell's (invisible) application menu registers.
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        var core = _webView.CoreWebView2;
+        switch (keyData)
+        {
+            case Keys.Control | Keys.Shift | Keys.F5: _ = RestartAsync(); return true;
+            case Keys.Control | Keys.Shift | Keys.D: OpenPath(_dshHome ?? DefaultDshHome()); return true;
+            case Keys.Control | Keys.Shift | Keys.L: OpenPath(Path.Combine(_appData ?? ShellPaths.AppData(null), "logs")); return true;
+            case Keys.Control | Keys.R: core?.Reload(); return true;
+            case Keys.F12: core?.OpenDevToolsWindow(); return true;
+            case Keys.Control | Keys.D0: _webView.ZoomFactor = 1.0; return true;
+            case Keys.Control | Keys.Oemplus: _webView.ZoomFactor = Math.Min(3.0, _webView.ZoomFactor + 0.1); return true;
+            case Keys.Control | Keys.Add: _webView.ZoomFactor = Math.Min(3.0, _webView.ZoomFactor + 0.1); return true;
+            case Keys.Control | Keys.OemMinus: _webView.ZoomFactor = Math.Max(0.3, _webView.ZoomFactor - 0.1); return true;
+            case Keys.Control | Keys.Subtract: _webView.ZoomFactor = Math.Max(0.3, _webView.ZoomFactor - 0.1); return true;
+            case Keys.F11: ToggleFullScreen(); return true;
+            case Keys.Control | Keys.Q: Close(); return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 }

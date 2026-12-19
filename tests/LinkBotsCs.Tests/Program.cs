@@ -40,6 +40,8 @@ try
         "Redact hides the token");
     Check(DshOutput.Redact("no token here") == "no token here", "Redact leaves other text alone");
     Check(DshOutput.Redact(null) == "", "Redact tolerates null");
+    Check(DshOutput.Redact("http://user:pass@example.com/x") == "http://<hidden>@example.com/x",
+        "Redact hides basic-auth credentials");
 
     // ---- HostPort.Parse ----
     Check(HostPort.Parse("{\"port\":3600}") == 3600, "HostPort.Parse reads the port");
