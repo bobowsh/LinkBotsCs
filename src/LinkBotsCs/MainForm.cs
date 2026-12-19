@@ -20,10 +20,11 @@ public sealed class MainForm : Form
 
     private DshHost? _host;
     private bool _closing;
+    private string? _appData;
 
     public MainForm()
     {
-        Text = "LinkBotsCs";
+        Text = "LinkBots";
         Width = 1280;
         Height = 820;
         MinimumSize = new Size(900, 600);
@@ -41,18 +42,20 @@ public sealed class MainForm : Form
         try
         {
             var appDir = AppContext.BaseDirectory;
-            var appData = ShellPaths.AppData(Environment.GetEnvironmentVariable("LINKBOTS_CS_APP_DATA"));
-            var dshHome = ShellPaths.DshHome(appData, Environment.GetEnvironmentVariable("LINKBOTS_CS_DSH_HOME"));
-            var workspace = ShellPaths.Workspace(dshHome, Environment.GetEnvironmentVariable("LINKBOTS_CS_WORKSPACE"));
+            Func<string, string?> env = name => Environment.GetEnvironmentVariable(name);
+            var appData = ShellPaths.AppData(ShellPaths.FirstEnv(env, "LINKBOTS_CS_APP_DATA", "LINKBOT_USER_DATA"));
+            _appData = appData;
+            var dshHome = ShellPaths.DshHome(appData, ShellPaths.FirstEnv(env, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME"));
+            var workspace = ShellPaths.Workspace(dshHome, ShellPaths.FirstEnv(env, "LINKBOTS_CS_WORKSPACE", "LINKBOT_WORKSPACE"));
 
-            var runtimeCandidates = new List<string?> { Environment.GetEnvironmentVariable("LINKBOTS_CS_RUNTIME_DIR") };
+            var runtimeCandidates = new List<string?> { ShellPaths.FirstEnv(env, "LINKBOTS_CS_RUNTIME_DIR", "LINKBOT_RUNTIME_DIR") };
             runtimeCandidates.AddRange(ShellPaths.RuntimeCandidates(appDir));
             var runtimeDir = ShellPaths.FindRuntimeDir(runtimeCandidates);
             if (runtimeDir is null)
                 throw new InvalidOperationException(
-                    "找不到 DSH 运行时：把 dsh-runtime 放到程序目录的 runtime\\dsh-runtime 下，或设置 LINKBOTS_CS_RUNTIME_DIR。");
+                    "找不到 DSH 运行时：把 dsh-runtime 放到程序目录的 runtime\\dsh-runtime 下，或设置 LINKBOTS_CS_RUNTIME_DIR（兼容 LINKBOT_RUNTIME_DIR）。");
 
-            var nodeExe = Environment.GetEnvironmentVariable("LINKBOTS_CS_NODE");
+            var nodeExe = ShellPaths.FirstEnv(env, "LINKBOTS_CS_NODE", "LINKBOT_NODE");
             if (string.IsNullOrWhiteSpace(nodeExe) || !File.Exists(nodeExe))
                 nodeExe = ShellPaths.FindNodeExe(appDir, Environment.GetEnvironmentVariable("PATH"));
             if (nodeExe is null)
@@ -98,12 +101,13 @@ public sealed class MainForm : Form
     private async Task EnsureWebViewAsync()
     {
         if (_webView.CoreWebView2 is not null) return;
-        var folder = Path.Combine(ShellPaths.AppData(Environment.GetEnvironmentVariable("LINKBOTS_CS_APP_DATA")), "WebView2");
+        var folder = Path.Combine(_appData ?? ShellPaths.AppData(null), "WebView2");
         var environment = await CoreWebView2Environment.CreateAsync(null, folder);
         await _webView.EnsureCoreWebView2Async(environment);
         var core = _webView.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未能初始化");
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindowRequested;
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(PageInjection.InitScript);
     }
 
     // The window stays on the Host's loopback origin; a link to anywhere else is the user's browser.

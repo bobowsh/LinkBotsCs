@@ -71,4 +71,20 @@ public static class ShellPaths
 
     /// <summary>The profile directory of the booted profile under a DSH home.</summary>
     public static string ProfileDir(string dshHome) => Path.Combine(dshHome, "profiles", ProfileName);
+
+    /// <summary>
+    /// The first non-empty value among the environment variable <paramref name="names"/>: the
+    /// LINKBOTS_CS_* name first, then the Electron LinkBots name it replaces (LINKBOT_DSH_HOME,
+    /// LINKBOT_WORKSPACE, LINKBOT_NODE, LINKBOT_RUNTIME_DIR, LINKBOT_USER_DATA), so a script
+    /// written for the Electron shell keeps working here too.
+    /// </summary>
+    public static string? FirstEnv(Func<string, string?> read, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var value = read(name);
+            if (!string.IsNullOrWhiteSpace(value)) return value;
+        }
+        return null;
+    }
 }

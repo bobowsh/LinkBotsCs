@@ -33,3 +33,8 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
 3. 首次启动自动生成 `%APPDATA%\LinkBotsCs\data\profiles\linkbot`：`package.json` 的 `dsh.profile.bundles` 为
    `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app`，另有 `cordis.patch.yml`、`pnpm-workspace.yaml`。
 4. 关闭窗口 → `LinkBotsCs.exe` 退出，它的 `node.exe` 子进程也退出（无残留）。
+
+## 后续改动验证（2026-12-19 晚）
+
+- 兼容 Electron 壳旧环境变量名（LINKBOT_DSH_HOME / LINKBOT_WORKSPACE / LINKBOT_NODE / LINKBOT_RUNTIME_DIR / LINKBOT_USER_DATA）；注入 dshDesktop 标记并隐藏账号菜单的「登录/意见反馈」；窗口标题改为 LinkBots。
+- 真机：只用 LINKBOT_* 旧名字启动成功（LINKBOT_USER_DATA/LINKBOT_DSH_HOME/LINKBOT_WORKSPACE/LINKBOT_RUNTIME_DIR/LINKBOT_NODE）；主界面直接进入、没有欢迎须知/API Key 弹窗；账号菜单只剩「设置」（截图 03-dshdesktop-marker.png、04-account-menu-hidden.png）。

@@ -99,6 +99,33 @@ try
     Check(File.Exists(Path.Combine(home, "profiles", "linkbot", "cordis.patch.yml")), "ProfileBootstrap writes the patch layer");
     Check(File.Exists(Path.Combine(home, "profiles", "linkbot", "pnpm-workspace.yaml")), "ProfileBootstrap writes pnpm-workspace.yaml");
     Check(!ProfileBootstrap.Ensure(home), "ProfileBootstrap is a no-op on an existing profile");
+
+    // ---- ShellPaths.FirstEnv: LINKBOTS_CS_* name first, then the Electron LINKBOT_* name ----
+    var envMap = new Dictionary<string, string?>
+    {
+        ["LINKBOT_DSH_HOME"] = "D:\\old-home",
+        ["LINKBOTS_CS_DSH_HOME"] = "E:\\new-home",
+        ["LINKBOT_WORKSPACE"] = "D:\\old-ws",
+        ["EMPTY_VAR"] = "   ",
+    };
+    string? Read(string name) => envMap.TryGetValue(name, out var v) ? v : null;
+    Check(ShellPaths.FirstEnv(Read, "LINKBOTS_CS_DSH_HOME", "LINKBOT_DSH_HOME") == "E:\\new-home",
+        "FirstEnv prefers the LINKBOTS_CS_* name");
+    Check(ShellPaths.FirstEnv(Read, "LINKBOTS_CS_WORKSPACE", "LINKBOT_WORKSPACE") == "D:\\old-ws",
+        "FirstEnv falls back to the Electron LINKBOT_* name");
+    Check(ShellPaths.FirstEnv(Read, "LINKBOTS_CS_NODE", "LINKBOT_NODE") is null,
+        "FirstEnv returns null when none is set");
+    Check(ShellPaths.FirstEnv(Read, "EMPTY_VAR", "LINKBOT_WORKSPACE") == "D:\\old-ws",
+        "FirstEnv skips a blank value");
+
+    // ---- PageInjection ----
+    Check(PageInjection.InitScript.Contains("dshDesktop"), "PageInjection sets the dshDesktop marker");
+    Check(PageInjection.HideOfficialEntriesScript.Contains("dsw-icon-user-outline-medium")
+        && PageInjection.HideOfficialEntriesScript.Contains("dsw-icon-paper-plane-outline-medium"),
+        "PageInjection hides the sign-in and feedback menu items by icon");
+    Check(PageInjection.HideOfficialEntriesScript.Contains("role=\"menu\"")
+        && PageInjection.HideOfficialEntriesScript.Contains("role=\"menuitem\""),
+        "PageInjection scopes the hiding rules to menu items");
 }
 finally
 {

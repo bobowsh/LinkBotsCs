@@ -76,6 +76,8 @@ dotnet run --project src\LinkBotsCs -c Release
 | `LINKBOTS_CS_DSH_HOME` | DSH home | `%APPDATA%\LinkBotsCs\data` |
 | `LINKBOTS_CS_WORKSPACE` | 默认工作区 | `<DSH home>\workspace` |
 
+也兼容 Electron 壳的旧环境变量名：`LINKBOT_DSH_HOME`、`LINKBOT_WORKSPACE`、`LINKBOT_NODE`、`LINKBOT_RUNTIME_DIR`、`LINKBOT_USER_DATA`（分别对应上表 5 项）；两个都设时 `LINKBOTS_CS_*` 优先。
+
 ## 数据
 
 | 项 | 位置 |
