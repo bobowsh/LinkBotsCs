@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
@@ -51,9 +52,12 @@ public sealed class MainForm : Form
         openLogs.Click += (_, _) => OpenPath(Path.Combine(_appData ?? ShellPaths.AppData(null), "logs"));
         var openData = new Button { Text = "打开数据目录", AutoSize = true };
         openData.Click += (_, _) => OpenPath(_dshHome ?? DefaultDshHome());
+        var exitWindow = new Button { Text = "关闭窗口", AutoSize = true };
+        exitWindow.Click += (_, _) => Close();
         _failActions.Controls.Add(retry);
         _failActions.Controls.Add(openLogs);
         _failActions.Controls.Add(openData);
+        _failActions.Controls.Add(exitWindow);
 
         Controls.Add(_webView);
         Controls.Add(_status);
@@ -136,7 +140,22 @@ public sealed class MainForm : Form
         core.NavigationStarting += OnNavigationStarting;
         core.NewWindowRequested += OnNewWindowRequested;
         core.WebMessageReceived += OnWebMessage;
+        HookAcceleratorKeys();
         await core.AddScriptToExecuteOnDocumentCreatedAsync(PageInjection.InitScript);
+    }
+
+    // The WinForms WebView2 control keeps its CoreWebView2Controller private and exposes no
+    // AcceleratorKeyPressed event of its own; subscribe to the controller's event directly, so the
+    // shell's shortcuts also work while the DSH page has focus.
+    private void HookAcceleratorKeys()
+    {
+        try
+        {
+            var field = typeof(WebView2).GetField("_coreWebView2Controller", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (field?.GetValue(_webView) is CoreWebView2Controller controller)
+                controller.AcceleratorKeyPressed += OnAcceleratorKeyPressed;
+        }
+        catch { }
     }
 
     // The window stays on the Host's loopback origin; a link to anywhere else is the user's browser.
@@ -158,6 +177,9 @@ public sealed class MainForm : Form
     // The page's caption buttons and drag strip (PageInjection.FrameScript) post their actions here.
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        // Only the Host's own page (the loopback origin) may drive the window: a postMessage from
+        // any other document (an iframe, a page reached by a link) is ignored.
+        if (!DshOutput.IsLoopbackUrl(e.Source)) return;
         string message;
         try { message = e.TryGetWebMessageAsString(); } catch { return; }
         try
@@ -236,6 +258,10 @@ public sealed class MainForm : Form
 
     private async Task RestartAsync()
     {
+        // Re-entry guard: a held/pressed-twice shortcut (or the retry button) must not start a
+        // second Host while this one is still being replaced.
+        if (_restarting) return;
+        _restarting = true;
         try
         {
             _host?.Dispose();
@@ -246,8 +272,10 @@ public sealed class MainForm : Form
             await StartAsync();
         }
         catch { }
+        finally { _restarting = false; }
     }
 
+    private bool _restarting;
     private bool _fullScreen;
 
     private void ToggleFullScreen()
@@ -258,7 +286,19 @@ public sealed class MainForm : Form
     }
 
     // Same shortcuts the Electron shell's (invisible) application menu registers.
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        HandleShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+    // WebView2 has its own window/focus: WinForms' ProcessCmdKey does not see keys while the page
+    // is focused. The control forwards CoreWebView2Controller.AcceleratorKeyPressed for those.
+    private void OnAcceleratorKeyPressed(object? sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        if (e.KeyEventKind is not (CoreWebView2KeyEventKind.KeyDown or CoreWebView2KeyEventKind.SystemKeyDown)) return;
+        var keyData = (Keys)e.VirtualKey | Control.ModifierKeys;
+        if (HandleShortcut(keyData)) e.Handled = true;
+    }
+
+    private bool HandleShortcut(Keys keyData)
     {
         var core = _webView.CoreWebView2;
         switch (keyData)
@@ -276,6 +316,6 @@ public sealed class MainForm : Form
             case Keys.F11: ToggleFullScreen(); return true;
             case Keys.Control | Keys.Q: Close(); return true;
         }
-        return base.ProcessCmdKey(ref msg, keyData);
+        return false;
     }
 }

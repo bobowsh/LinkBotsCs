@@ -133,18 +133,22 @@ public sealed class DshHost : IDisposable
     private void Log(string text)
     {
         if (_logFile is null) return;
-        try
+        // stdout/stderr arrive on thread-pool threads; one lock keeps the rotate + append together.
+        lock (_gate)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!);
             try
             {
-                if (File.Exists(_logFile) && new FileInfo(_logFile).Length > MaxLogBytes)
-                    File.Move(_logFile, _logFile + ".1", overwrite: true);
+                Directory.CreateDirectory(Path.GetDirectoryName(_logFile)!);
+                try
+                {
+                    if (File.Exists(_logFile) && new FileInfo(_logFile).Length > MaxLogBytes)
+                        File.Move(_logFile, _logFile + ".1", overwrite: true);
+                }
+                catch { }
+                File.AppendAllText(_logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n");
             }
             catch { }
-            File.AppendAllText(_logFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {text}\n");
         }
-        catch { }
     }
 
     /// <summary>End the Host and its child processes (DSH spawns tools of its own).</summary>
