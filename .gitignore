@@ -1,0 +1,11 @@
+# build output
+bin/
+obj/
+dist/
+
+# the DSH runtime staged for the installer (not in git: too big). scripts\build-installer.ps1 fills it.
+runtime/
+
+# IDE / user files
+.vs/
+*.user

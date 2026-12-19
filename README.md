@@ -1,0 +1,86 @@
+# LinkBotsCs
+
+LinkBots 的 C# 轻量桌面版壳：一个 WinForms + WebView2 的 Windows 桌面程序，启动 DSH（DeepSeek Harness）的 Web 界面并承载显示。
+
+- 参照 `E:\dsbot-work\CodeMate-dsh.VS2015` 的 DshHost / WebView2 做法（DshHost 拉起 DSH，WebView2 承载页面）。
+- 完全独立：安装包自带一份 DSH 运行时（`node.exe` + `dsh-runtime`），不引入 Electron，也不依赖已安装的 LinkBots。
+- 界面就是 DSH 自己的 Web 前端，和 Electron 壳 LinkBots 是同一个界面：profile 名 `linkbot`，bundle 为 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app`。
+
+## 架构
+
+```
+LinkBotsCs.exe (WinForms, WinExe)
+  ├─ DshHost            启动 DSH CLI:  node bin.js --profile linkbot --port <p> --no-open
+  │                     stdout 打印 `dsh web: http://127.0.0.1:<p>/?token=...`，从中读地址
+  └─ WebView2           首次用带 token 的地址换 cookie，之后就是 http://127.0.0.1:<p>/
+```
+
+Electron 壳用 host.mjs + 进程间 IPC 拿到地址；这里直接跑同一个 DSH CLI（`@deepseek-ai/dsh/lib/bin.js`），
+从 stdout 读那一行带 token 的地址，其余（profile、bundle、DSH home）完全一样。
+
+## 目录
+
+| 路径 | 作用 |
+|---|---|
+| `src/LinkBotsCs/` | WinForms 壳：`MainForm`（WebView2 窗口）、`DshHost`（拉起/停止 DSH）、`ShellPaths`（路径与运行时定位）、`HostPort`（固定端口）、`DshOutput`（读 URL / 脱敏）、`ProfileBootstrap`（首次生成 linkbot profile） |
+| `tests/LinkBotsCs.Tests/` | 自带的小测试 runner，`dotnet run --project tests\LinkBotsCs.Tests -c Release` |
+| `lib/WebView2/` | WebView2 SDK 1.0.1108.44 的 Core/WinForms/WebView2Loader（与 CodeMate 用的同一份） |
+| `installer/LinkBotsCs.nsi` | NSIS 安装包脚本（把 `runtime\` 一起装上） |
+| `scripts/build.ps1` | `dotnet publish` 到 `dist\app` |
+| `scripts/build-installer.ps1` | publish + 铺运行时（node.exe + dsh-runtime）+ 编译 NSIS 安装包 → `dist\LinkBotsCs-Setup.exe` |
+
+## 构建
+
+```powershell
+dotnet build LinkBotsCs.sln -c Release
+dotnet run --project tests\LinkBotsCs.Tests -c Release
+```
+
+### 打安装包（含 DSH 运行时）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
+```
+
+- 运行时默认取 `D:\LinkBots\app\resources\dsh-runtime`（LinkBots 已装好的那份，版本 0.2.2-rc.5），`node.exe` 默认取 PATH 上的 `node.exe`（需 >= 24.9）。
+  可以用 `-RuntimeDir` / `-NodeExe` 指定别的路径。
+- 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots-cs`：
+  - `LinkBotsCs.exe` 及依赖
+  - `runtime\node.exe`
+  - `runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
+- 安装后程序完全独立：不再需要 LinkBots 或系统 Node。
+
+### 开发时直接跑（不装安装包）
+
+把运行时放到程序目录的 `runtime\`，或者用环境变量指过去：
+
+```powershell
+$env:LINKBOTS_CS_RUNTIME_DIR = 'D:\LinkBots\app\resources\dsh-runtime'
+$env:LINKBOTS_CS_NODE = 'D:\nodejs\node.exe'
+dotnet run --project src\LinkBotsCs -c Release
+```
+
+## 环境变量
+
+| 变量 | 含义 | 默认 |
+|---|---|---|
+| `LINKBOTS_CS_RUNTIME_DIR` | DSH 运行时目录（含 `node_modules\@deepseek-ai\dsh`） | `<exe 目录>\runtime\dsh-runtime`，再 `runtime\` |
+| `LINKBOTS_CS_NODE` | node.exe 路径 | `<exe 目录>\runtime\node.exe`，再 PATH 上的 node.exe |
+| `LINKBOTS_CS_APP_DATA` | 壳自己的状态目录（host-port.json、logs、WebView2 数据） | `%APPDATA%\LinkBotsCs` |
+| `LINKBOTS_CS_DSH_HOME` | DSH home | `%APPDATA%\LinkBotsCs\data` |
+| `LINKBOTS_CS_WORKSPACE` | 默认工作区 | `<DSH home>\workspace` |
+
+## 数据
+
+| 项 | 位置 |
+|---|---|
+| 壳状态（端口、日志、WebView2 数据） | `%APPDATA%\LinkBotsCs\`（`host-port.json`、`logs\host.log`、`WebView2\`） |
+| DSH home（会话、profile、凭据） | `%APPDATA%\LinkBotsCs\data` |
+| profile | `%APPDATA%\LinkBotsCs\data\profiles\linkbot`（首次启动按 LinkBots 的 bundle 自动生成） |
+
+## 与 Electron 壳 LinkBots 的关系
+
+- 同一个 DSH Web 界面、同一个 `linkbot` profile 和 bundle。
+- 壳的职责一样：准备运行时 → 选固定回环端口 → 拉起 DSH Host → 开窗口加载带 token 的地址。
+- 少了 Electron；多了自带运行时和 NSIS 安装包。
+- 与 Electron 壳各用各的状态目录（`%APPDATA%\LinkBotsCs` vs `%APPDATA%\LinkBot`），互不干扰。
