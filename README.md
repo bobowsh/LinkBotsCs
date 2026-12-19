@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
   - `D:\LinkBots\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）
 - 安装后程序完全独立：不再需要 LinkBots 或系统 Node。
 - 运行时在打包前会先 `scripts\prune-dsh-runtime.mjs` + `scripts\patch-dsh-runtime.mjs`：
-  - prune（照 LobsterAI）：删 `@deepseek-ai/libreoffice-kit-wasm`、`libreoffice-kit-win32-x64`（LibreOffice 不要了，Office 走 officecli）、`electron`/`electron-winstaller`、`*.map`/`*.d.ts`/README/CHANGELOG/测试目录、非本平台的 node-pty prebuild 与 `.pdb`；把 67 份嵌套的 `zod` 副本去重（236MB，根目录那份 zod 4.6.6 留着，同 LobsterAI 的 verifySharedZod）；并给 `dsh-web-app\cordis.patch.yml` 加 `office-kit` / `skill-office` disabled。
+  - prune（照 LobsterAI）：删 `@deepseek-ai/libreoffice-kit-wasm`、`libreoffice-kit-win32-x64`（LibreOffice 不要了，Office 走 officecli）、`electron`/`electron-winstaller`、`*.map`/`*.d.ts`/README/CHANGELOG/测试目录、非本平台的 node-pty prebuild 与 `.pdb`；把 67 份嵌套的 `zod` 副本去重（236MB，根目录那份 zod 4.6.6 留着，同 LobsterAI 的 verifySharedZod）、删 `sherpa-onnx-*`（22MB，语音）和依赖图不可达的顶层包（electron-builder 工具链等，同 LobsterAI 的 `npm install --omit=dev`）；并给 `dsh-web-app\cordis.patch.yml` 加 `office-kit` / `skill-office` disabled。
   - 补丁（照 LinkBots）：LinkBots 给 dsh-runtime 打的「Windows 标题栏折叠后仍保留 56px 图标栏、并隐藏鲸鱼」补丁（搬自 `D:\LinkBots\backup\dsh-rail-patch-20261218-2225` 的两个脚本，已打过就跳过）。
 - 安装包载荷是**一个 7z**（`dist\stage\payload.7z`）+ 自带 `7za.exe`：安装时用 7za 一次解压整个目录树到 `D:\LinkBots`（NSIS 逐个小文件写很慢）；`ShowInstDetails nevershow` 不再刷屏。安装包 128.5MB → 73.8MB，装 17k 文件约 43 秒。
 - 出厂内容（`app\factory` + `app\officecli`，首次启动、全新 DSH home 时放进 `D:\LinkBots\data`）：

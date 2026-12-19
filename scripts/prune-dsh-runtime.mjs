@@ -152,4 +152,47 @@ pruneFiles(nodeModules);
   }
 }
 
+// LobsterAI prunes the speech engine (sherpa-onnx-*) too; the sensevoice plugin only lives in the
+// optional voice-input bundle, not in the linkbot profile's bundles.
+for (const entry of fs.readdirSync(nodeModules, { withFileTypes: true })) {
+  if (!entry.isDirectory() || !entry.name.startsWith('sherpa-onnx')) continue;
+  removeDir(path.join(nodeModules, entry.name), entry.name);
+}
+
+// Drop packages nothing needs: walk the runtime package.json's dependency graph, then delete every
+// top-level package not reachable from it (the electron-builder toolchain npm left installed, plus
+// optional platform leftovers). Same effect as LobsterAI's `npm install --omit=dev`.
+{
+  const tops = [];
+  for (const e of fs.readdirSync(nodeModules, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.name === '.bin' || e.name === '.pnpm') continue;
+    if (e.name.startsWith('@')) {
+      for (const s of fs.readdirSync(path.join(nodeModules, e.name), { withFileTypes: true })) {
+        if (s.isDirectory()) tops.push(`${e.name}/${s.name}`);
+      }
+    } else tops.push(e.name);
+  }
+  const reachable = new Set();
+  const queue = [];
+  try {
+    const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    for (const f of ['dependencies', 'optionalDependencies']) for (const k of Object.keys(rootPkg[f] || {})) queue.push(k);
+  } catch { }
+  while (queue.length) {
+    const n = queue.pop();
+    if (reachable.has(n)) continue;
+    reachable.add(n);
+    let pj;
+    try { pj = JSON.parse(fs.readFileSync(path.join(nodeModules, ...n.split('/'), 'package.json'), 'utf8')); } catch { continue; }
+    for (const f of ['dependencies', 'optionalDependencies', 'peerDependencies']) for (const k of Object.keys(pj[f] || {})) queue.push(k);
+  }
+  let dropped = 0;
+  for (const t of tops) {
+    if (reachable.has(t)) continue;
+    removeDir(path.join(nodeModules, ...t.split('/')), t);
+    dropped += 1;
+  }
+  console.log(`pruned ${dropped} unreachable top-level packages`);
+}
+
 console.log(`prune-dsh-runtime: removed ${(removedBytes / 1024 / 1024).toFixed(0)} MB / ${removedFiles} files from ${root}`);

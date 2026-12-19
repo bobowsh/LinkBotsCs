@@ -80,7 +80,7 @@ public sealed class DshHost : IDisposable
             if (File.Exists(exe)) psi.Environment["OFFICECLI_BIN"] = exe;
             var bin = Path.Combine(officeCli, "bin");
             var oldPath = psi.Environment.TryGetValue("PATH", out var value) ? value : null;
-            psi.Environment["PATH"] = bin + Path.PathSeparator + (oldPath ?? string.Empty);
+            psi.Environment["PATH"] = string.IsNullOrEmpty(oldPath) ? bin : bin + Path.PathSeparator + oldPath;
         }
         // Command-line Git config inherited from a parent shell breaks DSH's terminal tool
         // (the same scrub the Electron shell's host-process.mjs does).

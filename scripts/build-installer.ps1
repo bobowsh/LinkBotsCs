@@ -100,9 +100,8 @@ foreach ($name in $factorySkillNames) {
   if (-not (Test-Path -LiteralPath $src)) { throw "factory skill not found: $src" }
   Copy-Item -LiteralPath $src -Destination (Join-Path $factory "skills\$name") -Recurse -Force
 }
-if (Test-Path -LiteralPath $OfficeCliSkillDir) {
-  Copy-Item -LiteralPath $OfficeCliSkillDir -Destination (Join-Path $factory 'skills\officecli') -Recurse -Force
-}
+if (-not (Test-Path -LiteralPath $OfficeCliSkillDir)) { throw "officecli skill not found: $OfficeCliSkillDir" }
+Copy-Item -LiteralPath $OfficeCliSkillDir -Destination (Join-Path $factory 'skills\officecli') -Recurse -Force
 
 if (-not (Test-Path -LiteralPath $OfficeCliDir)) { throw "officecli not found: $OfficeCliDir" }
 Copy-Item -LiteralPath $OfficeCliDir -Destination (Join-Path $stage 'app\officecli') -Recurse -Force
