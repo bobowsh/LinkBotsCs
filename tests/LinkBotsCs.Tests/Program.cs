@@ -108,6 +108,27 @@ try
     Check(File.Exists(Path.Combine(home, "profiles", "linkbot", "pnpm-workspace.yaml")), "ProfileBootstrap writes pnpm-workspace.yaml");
     Check(!ProfileBootstrap.Ensure(home), "ProfileBootstrap is a no-op on an existing profile");
 
+    // ---- factory seed: extra bundles in the manifest, plugin/skill copy ----
+    Check(FactorySeed.Bundles.Contains("@kadaliao/dsh-bots") && FactorySeed.Bundles.Contains("dsh-screenshot")
+        && FactorySeed.Bundles.Contains("dshmarket"), "FactorySeed.Bundles carries the LinkBots factory bundles");
+    var home2 = Path.Combine(temp, "dshhome2");
+    Check(ProfileBootstrap.Ensure(home2, FactorySeed.Bundles), "ProfileBootstrap accepts factory bundles");
+    var manifest2 = File.ReadAllText(Path.Combine(home2, "profiles", "linkbot", "package.json"));
+    Check(manifest2.Contains("@kadaliao/dsh-bots") && manifest2.Contains("@deepseek-ai/dsh-base"),
+        "ProfileBootstrap manifest carries the factory bundles after the core ones");
+    var appDir = Path.Combine(temp, "app");
+    Directory.CreateDirectory(Path.Combine(appDir, "factory", "plugins", "demo-plugin"));
+    File.WriteAllText(Path.Combine(appDir, "factory", "plugins", "demo-plugin", "package.json"), "{}");
+    Directory.CreateDirectory(Path.Combine(appDir, "factory", "skills", "demo-skill"));
+    File.WriteAllText(Path.Combine(appDir, "factory", "skills", "demo-skill", "SKILL.md"), "# demo");
+    Check(FactorySeed.Present(appDir), "FactorySeed.Present sees the factory folder");
+    Check(FactorySeed.Copy(appDir, home2), "FactorySeed.Copy copies the factory payload");
+    Check(File.Exists(Path.Combine(home2, "profiles", "linkbot", "node_modules", "demo-plugin", "package.json")),
+        "FactorySeed.Copy puts factory plugins into the profile node_modules");
+    Check(File.Exists(Path.Combine(home2, "skills", "demo-skill", "SKILL.md")),
+        "FactorySeed.Copy puts factory skills into dshHome\\skills");
+    Check(!FactorySeed.Present(Path.Combine(temp, "noapp")), "FactorySeed.Present is false without a factory folder");
+
     // ---- ShellPaths.FirstEnv: LINKBOTS_CS_* name first, then the Electron LINKBOT_* name ----
     var envMap = new Dictionary<string, string?>
     {

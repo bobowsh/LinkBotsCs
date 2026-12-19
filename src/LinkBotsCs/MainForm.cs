@@ -95,7 +95,9 @@ public sealed class MainForm : Form
 
             Directory.CreateDirectory(dshHome);
             Directory.CreateDirectory(workspace);
-            ProfileBootstrap.Ensure(dshHome);
+            var factory = FactorySeed.Present(appDir);
+            ProfileBootstrap.Ensure(dshHome, factory ? FactorySeed.Bundles : null);
+            if (factory) FactorySeed.Copy(appDir, dshHome);
 
             _status.Text = "正在启动 DSH…";
             var port = HostPort.Pick(Path.Combine(appData, "host-port.json"));
@@ -108,6 +110,7 @@ public sealed class MainForm : Form
                 Workspace = workspace,
                 Port = port,
                 LogFile = Path.Combine(appData, "logs", "host.log"),
+                OfficeCliDir = Path.Combine(appDir, "officecli"),
             });
 
             var url = await _host.Url.WaitAsync(TimeSpan.FromSeconds(180));

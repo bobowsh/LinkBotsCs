@@ -1,14 +1,19 @@
-# Build the LinkBotsCs installer: the shell + a copy of the DSH runtime (node.exe + dsh-runtime).
+# Build the LinkBotsCs installer: the shell + a copy of the DSH runtime (node.exe + dsh-runtime),
+# with the runtime pruned and patched the way LinkBots does, plus the factory payload.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -RuntimeDir D:\path\dsh-runtime -NodeExe C:\path\node.exe
 #
-# The installer is dist\LinkBotsCs-Setup.exe (NSIS; default folder D:\LinkBots-cs).
+# The installer is dist\LinkBotsCs-Setup.exe (NSIS; default root D:\LinkBots, app\ + data\).
 param(
   [string]$RuntimeDir = '',
   [string]$NodeExe = '',
-  [string]$OutFile = ''
+  [string]$OutFile = '',
+  [string]$FactoryPluginsDir = 'D:\LinkBots\data\profiles\linkbot\node_modules',
+  [string]$FactorySkillsDir = 'D:\LinkBots\data\skills',
+  [string]$OfficeCliDir = 'D:\nodejs\node_modules\officecli',
+  [string]$OfficeCliSkillDir = 'D:\Users\bobowsh\.agents\skills\officecli'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +55,53 @@ $rc = Start-Process -FilePath 'robocopy' -ArgumentList @(
   '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'
 ) -Wait -PassThru -NoNewWindow
 if ($rc.ExitCode -ge 8) { throw "robocopy failed: $($rc.ExitCode)" }
+
+$stageRuntime = Join-Path $stage 'runtime\dsh-runtime'
+
+# Prune the runtime (drop LibreOffice, electron, maps/docs/tests, other-platform prebuilds) and
+# apply the patches LinkBots applies (collapsed-sidebar rail; and the office rows off).
+& $NodeExe (Join-Path $root 'scripts\prune-dsh-runtime.mjs') $stageRuntime
+if ($LASTEXITCODE -ne 0) { throw "prune-dsh-runtime failed: $LASTEXITCODE" }
+& $NodeExe (Join-Path $root 'scripts\patch-dsh-runtime.mjs') $stageRuntime
+if ($LASTEXITCODE -ne 0) { throw "patch-dsh-runtime failed: $LASTEXITCODE" }
+
+# Factory payload: the plugin bundles, the factory skills, and the officecli tool.
+$factoryPluginNames = @('@kadaliao', 'dsh-screenshot', 'dshmarket', 'argparse', 'js-yaml', 'undici')
+$factorySkillNames = @('editorial-diagram-system', 'grilling', 'pele-diagram', 'skill-creator', 'skillhub-cli', 'svg-to-visio')
+$factory = Join-Path $stage 'app\factory'
+New-Item -ItemType Directory -Path (Join-Path $factory 'plugins'), (Join-Path $factory 'skills') -Force | Out-Null
+
+foreach ($name in $factoryPluginNames) {
+  $src = Join-Path $FactoryPluginsDir $name
+  if (-not (Test-Path -LiteralPath $src)) { throw "factory plugin not found: $src" }
+  $item = Get-Item -LiteralPath $src -Force
+  if ($item.LinkType) {
+    $target = $item.Target
+    if ($target -is [array]) { $target = $target[0] }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path (Split-Path -Parent $src) $target }
+    $src = [IO.Path]::GetFullPath($target)
+  }
+  $dest = Join-Path $factory "plugins\$name"
+  New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+  Copy-Item -LiteralPath $src -Destination $dest -Recurse -Force
+}
+
+foreach ($name in $factorySkillNames) {
+  $src = Join-Path $FactorySkillsDir $name
+  if (-not (Test-Path -LiteralPath $src)) { throw "factory skill not found: $src" }
+  Copy-Item -LiteralPath $src -Destination (Join-Path $factory "skills\$name") -Recurse -Force
+}
+if (Test-Path -LiteralPath $OfficeCliSkillDir) {
+  Copy-Item -LiteralPath $OfficeCliSkillDir -Destination (Join-Path $factory 'skills\officecli') -Recurse -Force
+}
+
+if (-not (Test-Path -LiteralPath $OfficeCliDir)) { throw "officecli not found: $OfficeCliDir" }
+Copy-Item -LiteralPath $OfficeCliDir -Destination (Join-Path $stage 'app\officecli') -Recurse -Force
+# An `officecli` command for the shell tools: the bundled node + the npm wrapper, next to it.
+$cmd = "@echo off`r`n`"%~dp0..\..\runtime\node.exe`" `"%~dp0officecli.js`" %*`r`n"
+Set-Content -Path (Join-Path $stage 'app\officecli\bin\officecli.cmd') -Value $cmd -Encoding ASCII
+
+Write-Host 'factory payload staged'
 
 $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
 if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source }

@@ -17,6 +17,9 @@ public sealed class DshHostOptions
     public required int Port { get; init; }
     public string Profile { get; init; } = ShellPaths.ProfileName;
     public string? LogFile { get; init; }
+
+    /// <summary>app\officecli: the bundled OfficeCLI tool; its bin is put on PATH and OFFICECLI_BIN set.</summary>
+    public string? OfficeCliDir { get; init; }
 }
 
 /// <summary>
@@ -70,6 +73,15 @@ public sealed class DshHost : IDisposable
         psi.Environment["DSH_HOME"] = options.DshHome;
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DSH_TELEMETRY_DISABLED")))
             psi.Environment["DSH_TELEMETRY_DISABLED"] = "1";
+        if (!string.IsNullOrEmpty(options.OfficeCliDir) && Directory.Exists(options.OfficeCliDir))
+        {
+            var officeCli = options.OfficeCliDir;
+            var exe = Path.Combine(officeCli, "runtime", "officecli.exe");
+            if (File.Exists(exe)) psi.Environment["OFFICECLI_BIN"] = exe;
+            var bin = Path.Combine(officeCli, "bin");
+            var oldPath = psi.Environment.TryGetValue("PATH", out var value) ? value : null;
+            psi.Environment["PATH"] = bin + Path.PathSeparator + (oldPath ?? string.Empty);
+        }
         // Command-line Git config inherited from a parent shell breaks DSH's terminal tool
         // (the same scrub the Electron shell's host-process.mjs does).
         foreach (var key in psi.Environment.Keys.Where(key => GitConfigKey.IsMatch(key)).ToList())

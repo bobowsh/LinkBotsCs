@@ -56,6 +56,14 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
   - `D:\LinkBots\app\runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
   - `D:\LinkBots\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）
 - 安装后程序完全独立：不再需要 LinkBots 或系统 Node。
+- 运行时在打包前会先 `scripts\prune-dsh-runtime.mjs` + `scripts\patch-dsh-runtime.mjs`：
+  - prune（照 LobsterAI）：删 `@deepseek-ai/libreoffice-kit-wasm`、`libreoffice-kit-win32-x64`（LibreOffice 不要了，Office 走 officecli）、`electron`/`electron-winstaller`、`*.map`/`*.d.ts`/README/CHANGELOG/测试目录、非本平台的 node-pty prebuild 与 `.pdb`；并给 `dsh-web-app\cordis.patch.yml` 加 `office-kit` / `skill-office` disabled。
+  - 补丁（照 LinkBots）：LinkBots 给 dsh-runtime 打的「Windows 标题栏折叠后仍保留 56px 图标栏、并隐藏鲸鱼」补丁（搬自 `D:\LinkBots\backup\dsh-rail-patch-20261218-2225` 的两个脚本，已打过就跳过）。
+- 出厂内容（`app\factory` + `app\officecli`，首次启动、全新 DSH home 时放进 `D:\LinkBots\data`）：
+  - plugins：@kadaliao/dsh-bots、dsh-screenshot、dshmarket（+ 其依赖 argparse / js-yaml / undici）
+  - skills：editorial-diagram-system、grilling、pele-diagram、skill-creator、skillhub-cli、svg-to-visio（+ officecli 技能）
+  - officecli：npm 包装 + `runtime\officecli.exe`；DSH Host 的 PATH 加 `app\officecli\bin`、`OFFICECLI_BIN` 指向 exe
+  - 首次启动时 `ProfileBootstrap.Ensure(dshHome, FactorySeed.Bundles)` 把 factory bundle 写进 linkbot profile，`FactorySeed.Copy` 把 plugins 放 profile 的 node_modules、skills 放 `<dshHome>\skills`
 
 ### 开发时直接跑（不装安装包）
 

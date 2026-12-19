@@ -16,12 +16,18 @@ public static class ProfileBootstrap
 
     private const string PnpmWorkspace = "packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n";
 
-    /// <summary>Write the missing profile files under <paramref name="dshHome"/>; true when any was created.</summary>
-    public static bool Ensure(string dshHome)
+    /// <summary>
+    /// Write the missing profile files under <paramref name="dshHome"/>; true when any was created.
+    /// <paramref name="extraBundles"/> are the factory bundles (dsh-bots, dsh-screenshot, ...) put
+    /// after the two core ones.
+    /// </summary>
+    public static bool Ensure(string dshHome, IEnumerable<string>? extraBundles = null)
     {
         var dir = ShellPaths.ProfileDir(dshHome);
         Directory.CreateDirectory(dir);
         var created = false;
+        var bundles = new List<string>(Bundles);
+        if (extraBundles is not null) bundles.AddRange(extraBundles.Where(b => !bundles.Contains(b)));
 
         var manifest = Path.Combine(dir, "package.json");
         if (!File.Exists(manifest))
@@ -31,7 +37,7 @@ public static class ProfileBootstrap
                 name = $"dsh-profile-{ShellPaths.ProfileName}",
                 @private = true,
                 dependencies = new Dictionary<string, string>(),
-                dsh = new { profile = new { bundles = Bundles } },
+                dsh = new { profile = new { bundles } },
             }, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(manifest, json + "\n");
             created = true;
