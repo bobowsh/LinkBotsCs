@@ -32,9 +32,21 @@ Electron 壳用 host.mjs + 进程间 IPC 拿到地址；这里直接跑同一个
 | `src/LinkBotsCs/boot/` | 启动页：Electron LinkBots `src/boot` 的 `boot.html`/`boot.css`/`boot.js`（原样）+ 壳补的 `boot-chrome.css`（boot 页上的窗口按钮/标题条）；启动期间由 WebView2 以 `https://linkbotcs.boot/boot.html` 显示 |
 | `tests/LinkBotsCs.Tests/` | 自带的小测试 runner，`dotnet run --project tests\LinkBotsCs.Tests -c Release` |
 | `lib/WebView2/` | WebView2 SDK 1.0.1108.44 的 Core/WinForms/WebView2Loader（与 CodeMate 用的同一份） |
+| `assets/` | 应用图标：`LinkBotsCs.ico`（16/24/32/48/64/128/256 多尺寸）、设计源 `LinkBotsCs.svg`、512 母版 `LinkBotsCs-512.png` |
+| `scripts/make-app-icon.py` | 由 512 母版重生成 `assets/LinkBotsCs.ico`（需 Pillow） |
 | `installer/LinkBotsCs.nsi` | NSIS 安装包脚本（把 `runtime\` 一起装上） |
 | `scripts/build.ps1` | `dotnet publish` 到 `dist\app` |
 | `scripts/build-installer.ps1` | publish + 铺运行时（node.exe + dsh-runtime）+ 编译 NSIS 安装包 → `dist\LinkBotsCs-Setup.exe` |
+
+## 应用图标
+
+`assets\LinkBotsCs.ico` 是 LinkBots 的应用图标：Bots 面板的机器人脸设计（同 dsh-bots 的 icon.svg：白色机器人头 +
+天线，蓝紫渐变圆角方块），尺寸 16/24/32/48/64/128/256 多张。
+
+- exe：`LinkBotsCs.csproj` 的 `<ApplicationIcon>` → 资源管理器、任务栏、Alt+Tab 都显示它
+- 窗口：`AppIcon.Load()` 读嵌入的同一份 .ico（`EmbeddedResource`，资源名 `LinkBotsCs.app.ico`），`MainForm.Icon` 用它
+- 安装：`installer\LinkBotsCs.nsi` 用它设 `MUI_ICON`/`MUI_UNICON`（安装器/卸载器窗口），开始菜单/桌面快捷方式的 `IconFile` 指向 `app\LinkBotsCs.ico`（csproj 会把它复制到输出），卸载项 `DisplayIcon` 也指向 exe
+- 重生成：改 `assets\LinkBotsCs.svg` → 导出 `assets\LinkBotsCs-512.png` → `python scripts\make-app-icon.py`
 
 ## 构建
 

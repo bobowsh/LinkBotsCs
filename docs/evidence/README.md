@@ -77,3 +77,13 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
     红色进度条、`启动失败` + 错误文本（「找不到 DSH 运行时：…」）+ 重试/打开日志目录/打开数据目录。
   - 点「重试」回到 boot 页重新启动（缺 runtime 下再次进失败页）；点 boot 页右上角「✕」能关掉窗口。
   - 正常 runtime 下 boot 页随后导航到 DSH 页面（`http://127.0.0.1:22233/`），主界面与之前一致（标题栏按钮仍在）。
+## 应用图标（2026-12-20）
+
+按用户要求，图标用 Bots 机器人脸设计（dsh-bots 的 icon.svg 同款：白色机器人头 + 天线，蓝紫渐变圆角方块）。
+
+- `assets\LinkBotsCs.ico` 多尺寸 16/24/32/48/64/128/256；源 `assets\LinkBotsCs.svg`、512 母版 `assets\LinkBotsCs-512.png`；`scripts\make-app-icon.py` 可由母版重生成。
+- 单测 `dotnet run --project tests\LinkBotsCs.Tests -c Release` → 77 passed, 0 failed（新增 5 项：嵌入 .ico 的 ICONDIR 头、尺寸梯、AppIcon.Load）。
+- 资源管理器里 exe 图标：`08-app-icon-exe.png`（dist\app 大图标：LinkBotsCs.exe 与 LinkBotsCs.ico 都是机器人脸）；安装包 exe 图标：`09-app-icon-setup.png`（LinkBotsCs-Setup.exe）。
+- 运行后任务栏图标：`10-app-icon-taskbar.png`（全桌面）+ `10b-app-icon-taskbar-zoom.png`（任务栏放大，最右的蓝紫机器人脸）。
+- 快捷方式图标：`11-app-icon-shortcut.png`（桌面上的 LinkBotsCs.lnk，per-user 静默安装生成；放大 `11b-app-icon-shortcut-zoom.png`）；IconLocation = `<dir>\app\LinkBotsCs.ico,0`，Target = `<dir>\app\LinkBotsCs.exe`。
+- 安装（最终 base c527e6e 的 per-user 静默安装）：`LinkBotsCs-Setup.exe /S /D=<临时目录>` 不需要管理员/UAC，装出 app\LinkBotsCs.exe + app\LinkBotsCs.ico；桌面与开始菜单的 LinkBotsCs.lnk 都生成了，HKCU\Software\LinkBotsCs 的 InstallDir 写入成功。
