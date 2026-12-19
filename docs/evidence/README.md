@@ -42,3 +42,13 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
 - 单实例：第二次启动的进程直接退出、只留一个窗口（Mutex + 聚焦已有窗口）；失败页有「重试 / 打开日志目录 / 打开数据目录」按钮；快捷键 Ctrl+Shift+F5 重启 DSH、Ctrl+Shift+D/L 打开数据/日志目录、Ctrl+R 刷新、F12 DevTools、Ctrl+0/+/- 缩放、F11 全屏、Ctrl+Q 退出；host.log 超 8MB 轮转到 host.log.1；basic-auth 凭据同 token 一样脱敏。
 - （更正）03/04 两张截图已换成 cdc8229 head 的构建重截（窗口标题 LinkBots、无边框）；新增 06-failure-page-buttons.png（失败页 重试/打开日志目录/打开数据目录 按钮）。
 - 审查修复：快捷键改走 CoreWebView2Controller.AcceleratorKeyPressed（页面聚焦时也生效，真机按 Ctrl+Shift+F5 后 node 子进程从 5824 换成 6980 重启成功）；RestartAsync 防重入；postMessage 校验来源为 loopback；失败页加「关闭窗口」；host.log 轮转加锁。
+
+## 窗口可见边界验证（2026-12-20）
+
+- 改动：无边框窗口（FormBorderStyle=None）原先没有任何窗口边界；现在 `WindowBorder` 在 Padding 留出的 1px 环上画 1px 灰边（#B4B4B4），并用 DWM 给 Win11 圆角（DWMWA_WINDOW_CORNER_PREFERENCE=ROUND）、用 CS_DROPSHADOW 加系统投影。
+- 单测：`dotnet run --project tests\LinkBotsCs.Tests\LinkBotsCs.Tests.csproj -c Release` → 72 passed, 0 failed（含 WindowBorder 9 条：厚度/边界矩形/颜色/类样式 + 位图像素级断言）。
+- 真机走查（dotnet build 的 Release exe；隔离 LINKBOTS_CS_APP_DATA / LINKBOTS_CS_DSH_HOME；LINKBOTS_CS_RUNTIME_DIR=D:\LinkBots\app\resources\dsh-runtime、LINKBOTS_CS_NODE=D:\nodejs\node.exe）：
+  - 全屏截图取色：窗口四边 1px 灰边——上 BDBDBD / 左 B2B2B3 / 右 B5B5B5 / 下 A6A6A6（与 Electron 版窗口截图取色一致），外侧有投影渐变（08-window-border.png，窗口周围留 40px）。
+  - 左上角放大 4 倍：圆角 + 沿圆角的 1px 边（08b-window-border-corner.png）。
+  - 最大化（WM_SYSCOMMAND SC_MAXIMIZE）后 PrintWindow 取色左侧仍是 B4B4B4 → 最大化后边界仍在；还原后亦然。
+- Windows 10 没有 DWMWA_WINDOW_CORNER_PREFERENCE，DwmSetWindowAttribute 失败会被忽略，1px 边框与投影仍在（方角）。
