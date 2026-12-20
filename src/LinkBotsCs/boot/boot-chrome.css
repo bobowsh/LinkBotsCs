@@ -9,3 +9,9 @@ body { padding-top: 40px !important; box-sizing: border-box !important; }
   color: #98a1b3; font: 16px/1 "Segoe UI", sans-serif; cursor: default; }
 #linkbot-cs-caption button:hover { background: rgba(128,128,128,.18); }
 #linkbot-cs-caption button[data-act="close"]:hover { background: #e81123; color: #fff; }
+
+/* The DSH kernel line, right under the boot page's progress line (#status): the page is the
+   Electron shell's, copied verbatim, so the shell adds this element (PageInjection.BootChromeScript)
+   and MainForm fills it with the runtime's own DSH version. */
+#linkbot-cs-kernel { margin: -6px 0 0; color: #6f7a8d; font-size: 12px; letter-spacing: .01em; }
+#linkbot-cs-kernel[hidden] { display: none; }
