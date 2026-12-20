@@ -53,6 +53,18 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
   - 最大化（WM_SYSCOMMAND SC_MAXIMIZE）后 PrintWindow 取色左侧仍是 B4B4B4 → 最大化后边界仍在；还原后亦然。
 - Windows 10 没有 DWMWA_WINDOW_CORNER_PREFERENCE，DwmSetWindowAttribute 失败会被忽略，1px 边框与投影仍在（方角）。
 
+## 启动未自动进入 Bots 界面修复（2026-12-20，LBCS-8）
+
+- 排查结论：Electron 版 `src/main.mjs` 的 `connect()` 首次 `loadURL(launchUrl)` 与 C# 壳 `MainForm.StartAsync` 的 `CoreWebView2.Navigate(url)` 加载的都是 DSH Host 输出的带 token 启动地址；两边 profile / DSH 配置一致（dsh-bots 同为 0.27.3，`client.js` MD5 `307D854D…`）。自动进入 Bots 界面由 dsh-bots #118 的前端 `enterOnStart` 负责：加载时若 Bots 主面板尚未注册，`layout.selectPanel('bots')` 会抛错，之后只在面板变化事件里重试、不再自行调度，于是页面停在 DSH 默认首页（「探索未至之境」）。属于加载顺序竞态，时好时坏。
+- 修复：`PageInjection.BotsStartupScript`（随 `InitScript` 注入）：在 DSH 页面上，侧边栏 Bots 入口 `button[aria-label="Bots"]` 出现后若宽限 1.5 秒仍没有任何中央面板（`[data-global-panel]` 不存在），程序化点击一次该入口；已有面板、用户已操作（pointerdown/keydown）、boot 页或未装 Bots 时都不动作；60 秒超时放弃。
+- 单测：`dotnet run --project tests\LinkBotsCs.Tests -c Release` → 99 passed, 0 failed（新增 6 条 BotsStartupScript 断言）。
+- 真机走查（`dotnet build` 的 Release exe；`LINKBOTS_CS_DSH_HOME` / `LINKBOTS_CS_APP_DATA` 指向隔离的 DSH home；runtime 用 `D:\LinkBots-cs\app\runtime`；`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`，用 CDP 记录 DOM 状态时间线并对真实 WebView2 页面截图）：
+  - 复现（模拟 #118 竞态失败）：把隔离 DSH home 里 profile 的 dsh-bots `client.js` 的 `let enteredOnStart = false;` 改为 `true`。旧安装版 `D:\LinkBots-cs\app\LinkBotsCs.exe`：页面加载后 `panel:false`，停在默认首页「探索未至之境 / 选择工作区」，70 秒内一直不进入 Bots（`12-bots-startup-baseline.png`）。
+  - 修复后（同一失败条件）：页面加载后约 1.5 秒宽限期结束自动点开 Bots，`panel:true`、Bots 列表（小明 / 小刚 / 小敏 / 小静）与聊天区显示（`12-bots-startup-fixed.png`）。
+  - 正常 profile（不改插件）：dsh-bots 自己的自动进入照常生效，页面加载完即进入 Bots 界面（`12-bots-startup-normal.png`）。
+  - 窄屏 / 折叠侧边栏（rail）下用 headless Edge 验证 `button[aria-label="Bots"]` 仍在 DOM 中，点击可打开 Bots 面板。
+  - 已知限制：这一版兜底在 C# 壳里；竞态本身仍存在于 dsh-bots 0.27.3 的 `enterOnStart`，若要让 Electron 版也彻底消除需在 dsh-bots 仓库改其重试逻辑。
+
 ## 启动页改用 Electron LinkBots 的 boot 页（2026-12-20）
 
 - 改动：`src/LinkBotsCs/boot/boot.html|boot.css|boot.js` 原样拷自 Electron LinkBots `src/boot`（SHA256 逐字节一致）。

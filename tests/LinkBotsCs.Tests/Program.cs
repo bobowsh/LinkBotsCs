@@ -373,6 +373,20 @@ try
     Check(PageInjection.FrameScript.Contains("location.hostname === 'linkbotcs.boot'"),
         "FrameScript leaves the boot page to BootChromeScript (its CSP blocks an injected style)");
 
+    // ---- BotsStartupScript: enter the Bots view if dsh-bots' own startup entry missed it ----
+    Check(PageInjection.InitScript.Contains("button[aria-label=\"Bots\"]"),
+        "InitScript carries the Bots startup fallback");
+    Check(PageInjection.BotsStartupScript.Contains("location.hostname === 'linkbotcs.boot'"),
+        "BotsStartupScript leaves the boot page alone");
+    Check(PageInjection.BotsStartupScript.Contains("[data-global-panel]"),
+        "BotsStartupScript checks whether a central panel is already shown");
+    Check(PageInjection.BotsStartupScript.Contains("nav.click()"),
+        "BotsStartupScript clicks the sidebar Bots entry when no panel opened");
+    Check(PageInjection.BotsStartupScript.Contains("GRACE_MS") && PageInjection.BotsStartupScript.Contains("TIMEOUT_MS"),
+        "BotsStartupScript waits a grace period and gives up after a timeout");
+    Check(PageInjection.BotsStartupScript.Contains("pointerdown") && PageInjection.BotsStartupScript.Contains("keydown"),
+        "BotsStartupScript leaves a page the person is already using alone");
+
     // The three boot page files ship verbatim beside the exe: same bytes as the Electron shell's.
     var bootDir = BootPage.Folder(AppContext.BaseDirectory);
     Check(File.Exists(Path.Combine(bootDir, "boot.html")) && File.Exists(Path.Combine(bootDir, "boot.css"))
