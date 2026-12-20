@@ -136,6 +136,12 @@ public sealed class MainForm : Form
             var runtimeCandidates = new List<string?> { ShellPaths.FirstEnv(env, "LINKBOTS_CS_RUNTIME_DIR", "LINKBOT_RUNTIME_DIR") };
             runtimeCandidates.AddRange(ShellPaths.RuntimeCandidates(appDir));
             var runtimeDir = ShellPaths.FindRuntimeDir(runtimeCandidates);
+
+            // Name the DSH kernel the window is starting, under the boot page's progress line. The
+            // version comes from the runtime on disk, so a new runtime shows its own version; with
+            // no runtime to read (a failure the page reports below) the line still says "dsh 内核".
+            PostBootMessage(BootPage.KernelMessage(DshVersion.Label(DshVersion.Read(runtimeDir))));
+
             if (runtimeDir is null)
                 throw new InvalidOperationException(
                     "找不到 DSH 运行时：把 dsh-runtime 放到程序目录的 runtime\\dsh-runtime 下，或设置 LINKBOTS_CS_RUNTIME_DIR（兼容 LINKBOT_RUNTIME_DIR）。");
