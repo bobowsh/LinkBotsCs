@@ -112,11 +112,136 @@ try
     // ---- factory seed: extra bundles in the manifest, plugin/skill copy ----
     Check(FactorySeed.Bundles.Contains("@kadaliao/dsh-bots") && FactorySeed.Bundles.Contains("dsh-screenshot")
         && FactorySeed.Bundles.Contains("dshmarket"), "FactorySeed.Bundles carries the LinkBots factory bundles");
+    Check(FactorySeed.Bundles.Contains("dsh-weknora-library"),
+        "FactorySeed.Bundles carries the weknora library plugin (its sidebar entry)");
+    Check(Array.IndexOf(FactorySeed.Bundles, "dsh-weknora-library") >= 0
+        && Array.IndexOf(FactorySeed.Bundles, "dsh-weknora-library") < Array.IndexOf(FactorySeed.Bundles, "dshmarket")
+        && FactorySeed.Bundles.Contains("dsh-screenshot") && FactorySeed.Bundles.Contains("dshmarket"),
+        "FactorySeed.Bundles lists weknora before dshmarket (stable factory order)");
     var home2 = Path.Combine(temp, "dshhome2");
     Check(ProfileBootstrap.Ensure(home2, FactorySeed.Bundles), "ProfileBootstrap accepts factory bundles");
     var manifest2 = File.ReadAllText(Path.Combine(home2, "profiles", "linkbot", "package.json"));
     Check(manifest2.Contains("@kadaliao/dsh-bots") && manifest2.Contains("@deepseek-ai/dsh-base"),
         "ProfileBootstrap manifest carries the factory bundles after the core ones");
+    Check(manifest2.Contains("dsh-weknora-library"), "ProfileBootstrap manifest lists the weknora library bundle");
+
+    // ---- ProfileBootstrap.MergeBundles: an upgraded install gains a factory bundle it lacks ----
+    var home3 = Path.Combine(temp, "dshhome3");
+    Check(ProfileBootstrap.Ensure(home3, new[] { "@kadaliao/dsh-bots", "dshmarket" }),
+        "ProfileBootstrap writes a profile from an earlier build");
+    var manifest3 = Path.Combine(home3, "profiles", "linkbot", "package.json");
+    var before3 = File.ReadAllText(manifest3);
+    Check(!before3.Contains("dsh-weknora-library"), "the earlier-build profile does not list weknora yet");
+    Check(ProfileBootstrap.MergeBundles(home3, FactorySeed.Bundles), "MergeBundles adds the missing factory bundles");
+    var merged3 = File.ReadAllText(manifest3);
+    Check(merged3.Contains("dsh-weknora-library"), "MergeBundles writes the weknora library bundle");
+    using (var mergedJson = JsonDocument.Parse(merged3))
+    {
+        var bundles = mergedJson.RootElement.GetProperty("dsh").GetProperty("profile").GetProperty("bundles")
+            .EnumerateArray().Select(entry => entry.GetString()!).ToList();
+        Check(bundles.SequenceEqual(new[]
+            {
+                "@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@kadaliao/dsh-bots", "dshmarket",
+                "dsh-screenshot", "dsh-weknora-library", "@deepseek-ai/dsh-experimental-forge-bundle",
+            }),
+            "MergeBundles keeps the listed order and appends exactly the missing factory bundles");
+        Check(bundles.Distinct().Count() == bundles.Count, "MergeBundles adds no duplicate bundle");
+    }
+    Check(!ProfileBootstrap.MergeBundles(home3, FactorySeed.Bundles), "MergeBundles is a no-op once every bundle is listed");
+    Check(!ProfileBootstrap.MergeBundles(Path.Combine(temp, "nomerged"), FactorySeed.Bundles),
+        "MergeBundles does nothing without a profile manifest");
+
+    // MergeBundles keeps everything else in a real manifest: dependencies, other dsh fields, extras.
+    var home4 = Path.Combine(temp, "dshhome4");
+    Directory.CreateDirectory(Path.Combine(home4, "profiles", "linkbot"));
+    var manifest4 = Path.Combine(home4, "profiles", "linkbot", "package.json");
+    var seed4 = """
+        {
+          "name": "dsh-profile-linkbot",
+          "private": true,
+          "version": "9.9.9",
+          "dependencies": { "dsh-screenshot": "link:D:/x/dsh-screenshot" },
+          "extra": { "keep": [1, 2], "note": "user data" },
+          "dsh": { "profile": { "bundles": ["@deepseek-ai/dsh-base"] }, "other": { "a": true } }
+        }
+        """;
+    File.WriteAllText(manifest4, seed4);
+    Check(ProfileBootstrap.MergeBundles(home4, FactorySeed.Bundles), "MergeBundles adds bundles to a profile with other fields");
+    using (var kept = JsonDocument.Parse(File.ReadAllText(manifest4)))
+    {
+        var root4 = kept.RootElement;
+        Check(root4.GetProperty("name").GetString() == "dsh-profile-linkbot"
+            && root4.GetProperty("private").GetBoolean()
+            && root4.GetProperty("version").GetString() == "9.9.9",
+            "MergeBundles keeps the manifest's name/private/version");
+        Check(root4.GetProperty("dependencies").GetProperty("dsh-screenshot").GetString() == "link:D:/x/dsh-screenshot",
+            "MergeBundles keeps the manifest's dependencies");
+        Check(root4.GetProperty("extra").GetProperty("note").GetString() == "user data"
+            && root4.GetProperty("extra").GetProperty("keep").GetArrayLength() == 2,
+            "MergeBundles keeps unknown extra fields");
+        Check(root4.GetProperty("dsh").GetProperty("other").GetProperty("a").GetBoolean(),
+            "MergeBundles keeps the other dsh fields");
+        var bundles4 = root4.GetProperty("dsh").GetProperty("profile").GetProperty("bundles")
+            .EnumerateArray().Select(entry => entry.GetString()!).ToList();
+        Check(bundles4.SequenceEqual(new[] { "@deepseek-ai/dsh-base" }.Concat(FactorySeed.Bundles)),
+            "MergeBundles appends the factory bundles after the one the profile had");
+    }
+
+    // A manifest MergeBundles cannot understand is left byte-for-byte alone.
+    var brokenHome = Path.Combine(temp, "dshhome-broken");
+    Directory.CreateDirectory(Path.Combine(brokenHome, "profiles", "linkbot"));
+    var brokenManifest = Path.Combine(brokenHome, "profiles", "linkbot", "package.json");
+    File.WriteAllText(brokenManifest, "not json");
+    Check(!ProfileBootstrap.MergeBundles(brokenHome, FactorySeed.Bundles),
+        "MergeBundles leaves an unreadable manifest alone");
+    Check(File.ReadAllText(brokenManifest) == "not json",
+        "MergeBundles does not rewrite an unreadable manifest");
+
+    var oddHome = Path.Combine(temp, "dshhome-odd");
+    Directory.CreateDirectory(Path.Combine(oddHome, "profiles", "linkbot"));
+    var oddManifest = Path.Combine(oddHome, "profiles", "linkbot", "package.json");
+    foreach (var odd in new[]
+             {
+                 "[]", "\"a string\"", "{\"dsh\":\"text\"}", "{\"dsh\":{\"profile\":\"text\"}}",
+                 "{\"dsh\":{\"profile\":{\"bundles\":\"x\"}}}",
+                 "{\"dsh\":{\"profile\":{\"bundles\":[\"a\",5]}}}",
+                 "{\"dsh\":{\"profile\":{\"bundles\":[null]}}}",
+             })
+    {
+        File.WriteAllText(oddManifest, odd);
+        Check(!ProfileBootstrap.MergeBundles(oddHome, FactorySeed.Bundles), "MergeBundles leaves a manifest it cannot read alone: " + odd);
+        Check(File.ReadAllText(oddManifest) == odd, "MergeBundles does not rewrite that manifest: " + odd);
+        Check(!File.Exists(oddManifest + ".tmp"), "MergeBundles leaves no temp file behind: " + odd);
+    }
+
+    // A manifest that cannot be written (read-only file) must not throw out of MergeBundles.
+    var roHome = Path.Combine(temp, "dshhome-readonly");
+    Directory.CreateDirectory(Path.Combine(roHome, "profiles", "linkbot"));
+    var roManifest = Path.Combine(roHome, "profiles", "linkbot", "package.json");
+    File.WriteAllText(roManifest, "{\"dsh\":{\"profile\":{\"bundles\":[\"@deepseek-ai/dsh-base\"]}}}");
+    File.SetAttributes(roManifest, FileAttributes.ReadOnly);
+    bool roThrew = false;
+    try { ProfileBootstrap.MergeBundles(roHome, FactorySeed.Bundles); }
+    catch { roThrew = true; }
+    finally { File.SetAttributes(roManifest, FileAttributes.Normal); }
+    Check(!roThrew, "MergeBundles swallows a write failure instead of breaking startup");
+    Check(!File.ReadAllText(roManifest).Contains("dsh-weknora-library"),
+        "a read-only manifest is left as it was");
+
+    // The write is atomic: the manifest is replaced from a sibling temp file, so no half-written
+    // profile is ever left behind (and no .tmp survives a successful merge).
+    var atomicHome = Path.Combine(temp, "dshhome-atomic");
+    Directory.CreateDirectory(Path.Combine(atomicHome, "profiles", "linkbot"));
+    var atomicManifest = Path.Combine(atomicHome, "profiles", "linkbot", "package.json");
+    File.WriteAllText(atomicManifest, "{\"dsh\":{\"profile\":{\"bundles\":[\"@deepseek-ai/dsh-base\"]}}}");
+    Check(ProfileBootstrap.MergeBundles(atomicHome, FactorySeed.Bundles), "MergeBundles writes the atomic manifest");
+    Check(File.Exists(atomicManifest) && !File.Exists(atomicManifest + ".tmp"),
+        "MergeBundles leaves no .tmp file after a successful merge");
+    using (var atomicJson = JsonDocument.Parse(File.ReadAllText(atomicManifest)))
+        Check(atomicJson.RootElement.GetProperty("dsh").GetProperty("profile").GetProperty("bundles")
+                .EnumerateArray().Any(entry => entry.GetString() == "dsh-weknora-library"),
+            "the atomic manifest carries the merged bundles");
+
     var appDir = Path.Combine(temp, "app");
     Directory.CreateDirectory(Path.Combine(appDir, "factory", "plugins", "demo-plugin"));
     File.WriteAllText(Path.Combine(appDir, "factory", "plugins", "demo-plugin", "package.json"), "{}");

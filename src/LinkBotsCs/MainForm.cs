@@ -155,10 +155,20 @@ public sealed class MainForm : Form
             Directory.CreateDirectory(dshHome);
             Directory.CreateDirectory(workspace);
             var factory = FactorySeed.Present(appDir);
-            var profileCreated = ProfileBootstrap.Ensure(dshHome, factory ? FactorySeed.Bundles : null);
-            // Only a freshly created profile gets the factory payload: an existing DSH home is left
-            // alone (its profile/manifest already says what it loads).
-            if (factory && profileCreated) FactorySeed.Copy(appDir, dshHome);
+            ProfileBootstrap.Ensure(dshHome, factory ? FactorySeed.Bundles : null);
+            if (factory)
+            {
+                // Copy never overwrites, so an existing DSH home only gains what it lacks; the
+                // bundle list is merged too, otherwise a factory plugin added in a later build
+                // (dsh-weknora-library) would sit in node_modules and never load. A problem here
+                // must not stop the shell: the old DSH home stays as it was.
+                try
+                {
+                    FactorySeed.Copy(appDir, dshHome);
+                    ProfileBootstrap.MergeBundles(dshHome, FactorySeed.Bundles);
+                }
+                catch { }
+            }
 
             var port = HostPort.Pick(Path.Combine(appData, "host-port.json"));
 
