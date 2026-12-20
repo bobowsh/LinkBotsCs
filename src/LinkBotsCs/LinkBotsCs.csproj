@@ -7,7 +7,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>LinkBotsCs</RootNamespace>
-    <AssemblyName>LinkBotsCs</AssemblyName>
+    <!-- The produced executable is LinkBots.exe (the C# shell presents itself as "LinkBots", the
+         same name as the Electron shell). The source project/namespace stay LinkBotsCs. -->
+    <AssemblyName>LinkBots</AssemblyName>
     <Version>0.1.0</Version>
     <LangVersion>latest</LangVersion>
     <!-- The exe's Win32 icon: Explorer, the taskbar and Alt+Tab read it from here. -->

@@ -1,8 +1,8 @@
 ﻿; LinkBotsCs NSIS installer.
 ;
-; Installs the WinForms shell and the DSH runtime it ships. Layout: install root D:\LinkBots, with
-;   D:\LinkBots\app  - LinkBotsCs.exe and its files (runtime\ under it, factory + officecli beside)
-;   D:\LinkBots\data - the DSH home (the shell's default DSH_HOME)
+; Installs the WinForms shell and the DSH runtime it ships. Layout: install root D:\LinkBots-cs, with
+;   D:\LinkBots-cs\app  - LinkBots.exe and its files (runtime\ under it, factory + officecli beside)
+;   D:\LinkBots-cs\data - the DSH home (the shell's default DSH_HOME)
 ;
 ; The payload travels as ONE 7z archive (built by scripts\build-installer.ps1) and is unpacked with
 ; the bundled 7za.exe: NSIS extracting tens of thousands of small files one by one is very slow,
@@ -75,25 +75,25 @@ Section "LinkBotsCs" SecInstall
     ${EndIf}
     Abort
   ${EndIf}
-  ${IfNot} ${FileExists} "$INSTDIR\app\LinkBotsCs.exe"
+  ${IfNot} ${FileExists} "$INSTDIR\app\LinkBots.exe"
     ${If} ${Silent}
       SetErrorLevel 2
     ${Else}
-      MessageBox MB_ICONSTOP|MB_OK "安装不完整：没有找到 $INSTDIR\app\LinkBotsCs.exe。请检查磁盘空间后重试。"
+      MessageBox MB_ICONSTOP|MB_OK "安装不完整：没有找到 $INSTDIR\app\LinkBots.exe。请检查磁盘空间后重试。"
     ${EndIf}
     Abort
   ${EndIf}
 
   CreateDirectory "$INSTDIR\data"
   CreateDirectory "$SMPROGRAMS"
-  CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
-  CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBotsCs.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
+  CreateShortCut "$SMPROGRAMS\LinkBotsCs.lnk" "$INSTDIR\app\LinkBots.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
+  CreateShortCut "$DESKTOP\LinkBotsCs.lnk" "$INSTDIR\app\LinkBots.exe" "" "$INSTDIR\app\LinkBotsCs.ico" 0
 
   WriteUninstaller "$INSTDIR\app\uninstall.exe"
   WriteRegStr HKCU "Software\LinkBotsCs" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayName" "LinkBotsCs"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayVersion" "${APP_VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayIcon" "$INSTDIR\app\LinkBotsCs.exe,0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "DisplayIcon" "$INSTDIR\app\LinkBots.exe,0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "UninstallString" "$\"$INSTDIR\app\uninstall.exe$\" /S"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LinkBotsCs" "QuietUninstallString" "$\"$INSTDIR\app\uninstall.exe$\" /S"
@@ -110,8 +110,13 @@ Section "Uninstall"
     StrCpy $INSTDIR "$EXEDIR\.."
   ${EndIf}
   ; Stop a running shell and its DSH Host (node.exe) / WebView2 children so their files unlock.
-  nsExec::ExecToLog 'taskkill /F /IM LinkBotsCs.exe'
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command $\"Get-CimInstance Win32_Process | Where-Object { ($$_.Name -eq ''node.exe'' -or $$_.Name -eq ''msedgewebview2.exe'') -and ($$_.CommandLine -like ''*$INSTDIR*'' -or $$_.CommandLine -like ''*LinkBotsCs*'') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }$\"'
+  ; The shell is matched by its exact exe path, not image name: the Electron LinkBots shell uses the
+  ; same LinkBots.exe name but installs elsewhere, so a bare "/IM LinkBots.exe" would kill it too.
+  ; The WebView2 children keep their user data in %APPDATA%\LinkBotsCs\WebView2 (not under $INSTDIR),
+  ; so they are matched on that folder as well - otherwise the RMDir below cannot clear it.
+  ; Single quotes inside the outer '...' must be written $\' - NSIS ends the string at a bare '' and
+  ; would silently truncate the command (the '$$_' below is a literal '$_' for PowerShell).
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command $\"Get-CimInstance Win32_Process | Where-Object { ($$_.ExecutablePath -ieq $\'$INSTDIR\app\LinkBots.exe$\') -or ((($$_.Name -eq $\'node.exe$\') -or ($$_.Name -eq $\'msedgewebview2.exe$\')) -and ((($$_.CommandLine -like $\'*$INSTDIR*$\')) -or ($$_.CommandLine -like $\'*$APPDATA\LinkBotsCs*$\'))) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }$\"'
   Sleep 800
   Delete "$DESKTOP\LinkBotsCs.lnk"
   Delete "$SMPROGRAMS\LinkBotsCs.lnk"
