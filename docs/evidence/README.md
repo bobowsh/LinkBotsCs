@@ -87,3 +87,47 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
 - 运行后任务栏图标：`10-app-icon-taskbar.png`（全桌面）+ `10b-app-icon-taskbar-zoom.png`（任务栏放大，最右的蓝紫机器人脸）。
 - 快捷方式图标：`11-app-icon-shortcut.png`（桌面上的 LinkBotsCs.lnk，per-user 静默安装生成；放大 `11b-app-icon-shortcut-zoom.png`）；IconLocation = `<dir>\app\LinkBotsCs.ico,0`，Target = `<dir>\app\LinkBotsCs.exe`。
 - 安装（最终 base c527e6e 的 per-user 静默安装）：`LinkBotsCs-Setup.exe /S /D=<临时目录>` 不需要管理员/UAC，装出 app\LinkBotsCs.exe + app\LinkBotsCs.ico；桌面与开始菜单的 LinkBotsCs.lnk 都生成了，HKCU\Software\LinkBotsCs 的 InstallDir 写入成功。
+
+## 插件页「本部署没有可管理的 profile」修复验证（2026-12-20，LBCS-6）
+
+现象：LinkBotsCs 插件页只显示「本部署没有可管理的 profile，无法安装或启停插件。」，没有插件列表、也没有「添加插件」。
+
+根因（不是 profile 目录问题）：安装包里的 dsh-runtime 缺包。`scripts/prune-dsh-runtime.mjs` 删「依赖图不可达的顶层包」时按**包名**走依赖，
+不按 Node 解析规则（先 `<dir>/node_modules` 再逐级向上）。`execa` 自带的嵌套 `get-stream@9` 依赖只在顶层存在的 `@sec-ant/readable-stream`，
+按包名走读到的是顶层老的 `get-stream@5`，于是把 `@sec-ant/readable-stream` 当垃圾删了。`import('execa')` 因此
+`ERR_MODULE_NOT_FOUND`，`dsh-plugin-manager` 整行启动时 import 失败（host.log 有记录），插件页回落到「没有可管理的 profile」。
+同 bug 还误删 `byte-counter`、`form-data-encoder`、`@keyv/serialize`、`proxy-agent-negotiate`。
+
+### 证据
+
+1. 修复前对已安装运行时的校验（`node scripts/verify-dsh-runtime.mjs D:\LinkBots-cs\app\runtime\dsh-runtime`）：
+
+```
+verify-dsh-runtime: 7 required module(s) do not resolve:
+  node_modules\execa\node_modules\get-stream -> @sec-ant/readable-stream
+  node_modules\@deepseek-ai\dsh-otel\node_modules\keyv -> @keyv/serialize
+  node_modules\@deepseek-ai\dsh-otel\node_modules\got -> form-data-encoder
+  node_modules\@deepseek-ai\dsh-otel\node_modules\get-stream -> @sec-ant/readable-stream
+  node_modules\@deepseek-ai\dsh-otel\node_modules\got -> byte-counter
+  node_modules\@earendil-works\pi-ai\node_modules\https-proxy-agent -> proxy-agent-negotiate
+  node_modules\@earendil-works\pi-ai\node_modules\http-proxy-agent -> proxy-agent-negotiate
+verify-dsh-runtime: import execa failed: ERR_MODULE_NOT_FOUND Cannot find package '@sec-ant/readable-stream'
+verify-dsh-runtime: import @deepseek-ai/dsh-plugin-manager failed: ERR_MODULE_NOT_FOUND ...
+verify-dsh-runtime: FAILED - do not ship this runtime
+```
+
+2. 单测：`node --test --test-isolation=none tests\runtime-graph.test.mjs` → 10 passed, 0 failed（含本 bug 的回归用例：嵌套包的依赖不得被删）。
+
+3. 重打安装包（`scripts\build-installer.ps1`，运行时取 `D:\LinkBots\app\resources\dsh-runtime`）：
+   - prune 后新增的校验步骤通过：`verify-dsh-runtime: import execa ok` / `import @deepseek-ai/dsh-plugin-manager ok` /
+     `import @deepseek-ai/dsh-host-plugin-inventory ok` / `verify-dsh-runtime: ok`；
+   - 产物 `dist\LinkBotsCs-Setup.exe` 66,626,805 bytes。
+4. 静默安装到临时目录：`LinkBotsCs-Setup.exe /S /D=E:\...\tmp\verify-install` → 退出码 0；
+   对装出来的运行时跑校验 → 全部解析 + 三个 import 均 ok；安装结果 0 个 `.pdb`。
+
+5. 真机界面走查（`D:\LinkBots-cs` 的安装副本，补回被误删的 5 个包后重启，等价于新包内容）：
+   - `12-plugins-installed.png`：插件页「已安装」——内置插件配置（子智能体 / 网页搜索与获取 / Agent 循环 / 终端）与实验性插件
+     都列出来了，右上角有「刷新」「添加插件」，不再出现「本部署没有可管理的 profile」。
+   - `12b-plugins-enabled.png`：把「自定义插件索引」打开后，插件页多出「发现」标签页（开关生效、页面刷新），
+     证明启停这条链路是通的。
+   - 同一时刻 host.log 只有 `dsh web: http://127.0.0.1:<port>/?token=<hidden>`，没有 `plugin-manager ... failed to import`。
