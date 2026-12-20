@@ -88,6 +88,46 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
 - 快捷方式图标：`11-app-icon-shortcut.png`（桌面上的 LinkBotsCs.lnk，per-user 静默安装生成；放大 `11b-app-icon-shortcut-zoom.png`）；IconLocation = `<dir>\app\LinkBotsCs.ico,0`，Target = `<dir>\app\LinkBotsCs.exe`。
 - 安装（最终 base c527e6e 的 per-user 静默安装）：`LinkBotsCs-Setup.exe /S /D=<临时目录>` 不需要管理员/UAC，装出 app\LinkBotsCs.exe + app\LinkBotsCs.ico；桌面与开始菜单的 LinkBotsCs.lnk 都生成了，HKCU\Software\LinkBotsCs 的 InstallDir 写入成功。
 
+## 启动页显示 DSH 内核版本（2026-12-20）
+
+- 改动：启动页「正在启动 DSH…」下方新增一行「dsh 内核 <版本>」，版本从运行时磁盘上读，不写死：
+  `DshVersion.Read(runtimeDir)` 先读 `<runtime>\node_modules\@deepseek-ai\dsh\package.json` 的 `version`，
+  读不到再回退 `<runtime>\runtime.json` 的 `dsh`；都读不到时只显示「dsh 内核」（仍标明是 dsh 内核）。
+  `MainForm` 找到运行时后把 `BootPage.KernelMessage(...)`（`{source:"linkbot-cs-kernel", kernel:"dsh 内核 x.y.z"}`）
+  发给启动页，`PageInjection.BootChromeScript` 在 `#status` 之后插入 `#linkbot-cs-kernel` 并填文字，
+  样式在同源 `boot/boot-chrome.css`（boot 页 CSP 挡住注入的 `<style>`）。
+  `BootBridgeScript` 现在把带 `source` 的消息视为壳自己的消息，不再转给启动页的 `onStatus`
+  （否则 `{kernel}` 会被 boot.js 当成进度行，把「正在启动 DSH…」清空——走查时发现并已修）。
+- 单测：`dotnet run --project tests\LinkBotsCs.Tests\LinkBotsCs.Tests.csproj -c Release` → 109 passed, 0 failed
+  （新增 15 条：DshVersion 读包版本/回退 runtime.json/优先包/缺版本/坏 JSON/空目录，Label 组文案与裁剪，
+  BootPage.KernelMessage 的 source+kernel，BootChromeScript 的内核行，BootBridgeScript 过滤带 source 的消息，
+  boot-chrome.css 的内核行样式）。
+- 真机走查（`dotnet build` Release exe；隔离 LINKBOTS_CS_APP_DATA/DSH_HOME/WORKSPACE；
+  `LINKBOTS_CS_RUNTIME_DIR=D:\LinkBots\app\resources\dsh-runtime`、`LINKBOTS_CS_NODE=D:\nodejs\node.exe`；
+  用 cua-driver `launch_app` 起 `wscript.exe` + VBS 设置子进程环境，`get_window_state` 取截图与 UIA 树）：
+  - `12-boot-page-dsh-kernel.png`：启动页「正在启动 DSH…」+ 其下方「dsh 内核 0.2.2-rc.5」+ 进度条；
+    UIA 树里 `Text "正在启动 DSH…"` 与 `Text "dsh 内核 0.2.2-rc.5"` 两个节点都在，进度条仍在动画。
+  - `12b-boot-dsh-kernel-from-runtime.png`：把 `LINKBOTS_CS_RUNTIME_DIR` 指向一份伪造运行时
+    （`@deepseek-ai/dsh/package.json` 的 version = `9.9.9-probe`）→ 启动页显示「dsh 内核 9.9.9-probe」，
+    证明版本来自实际运行时而非硬编码（该伪造运行时的 dsh CLI 不完整，Host 随即报错，失败块与内核行同屏）。
+  - 另走查：伪造运行时的 package.json 改成 `{}`（无 version）→ 内核行退化为「dsh 内核」。
+  - `12c-boot-dsh-kernel-missing-runtime.png`：`LINKBOTS_CS_RUNTIME_DIR` 指向不存在的目录 → 失败页上
+    「DSH 没有启动起来」下方仍是「dsh 内核」（没有可读版本，但仍标明是 dsh 内核），启动失败块与三个按钮正常。
+- 独立复验（@tester，同一提交，自己关掉旧实例抢到单实例锁后复跑）：
+  - 单测 110 passed / 0 failed；`boot.html|boot.css|boot.js` 相对 a64d7d5 无 diff。
+  - 正常启动、伪造版本 `9.9.9-probe`、缺运行时失败页三项独立截图与上面一致。
+  - runtime.json 回退走查：`package.json` 为 `{}`（无 version）+ `runtime.json` 的 `dsh=7.7.7-from-runtimejson`
+    → 启动页显示「dsh 内核 7.7.7-from-runtimejson」。
+  - 已知边界：`ShellPaths.IsRuntimeDir` 要求 `@deepseek-ai/dsh/package.json` 存在，所以「没有 package.json、
+    只有 runtime.json」的目录不会被认成运行时（会走「找不到 DSH 运行时」）；回退分支实际由「package.json 存在但无
+    version」触发。这不是缺陷，是运行时识别的既有规则。
+  - 未能独立复跑的项：`package.json={}` 且无 runtime.json 时单独显示「dsh 内核」（该点由单测覆盖，且缺运行时
+    失败页同样是「dsh 内核」文案）；「重试」按钮点击回归（本次 diff 未触及重试链路，且单实例锁被并行任务占用）。
+- 排障提示：LinkBotsCs 是单实例（`Mutex(@"Local\LinkBotsCs")`），第二个进程会把已有窗口提到前台后 `exit 0`，
+  不是崩溃；真机复跑前先关掉已有实例。
+
+
+
 ## 插件页「本部署没有可管理的 profile」修复验证（2026-12-20，LBCS-6）
 
 现象：LinkBotsCs 插件页只显示「本部署没有可管理的 profile，无法安装或启停插件。」，没有插件列表、也没有「添加插件」。
