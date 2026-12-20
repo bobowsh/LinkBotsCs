@@ -74,6 +74,13 @@ if ($LASTEXITCODE -ne 0) { throw "prune-dsh-runtime failed: $LASTEXITCODE" }
 & $NodeExe (Join-Path $root 'scripts\patch-dsh-runtime.mjs') $stageRuntime
 if ($LASTEXITCODE -ne 0) { throw "patch-dsh-runtime failed: $LASTEXITCODE" }
 
+# The staged runtime must still satisfy the profile's bundles: every dependency resolves the way
+# Node resolves it, and the plugin manager (which the plugin page needs) imports. A runtime that
+# loses a nested dependency installs fine and then shows "this deployment has no manageable
+# profile" - catch it here instead of in the field.
+& $NodeExe (Join-Path $root 'scripts\verify-dsh-runtime.mjs') $stageRuntime
+if ($LASTEXITCODE -ne 0) { throw "verify-dsh-runtime failed: $LASTEXITCODE" }
+
 # Factory payload: the plugin bundles, the factory skills, and the officecli tool.
 $factoryPluginNames = @('@kadaliao', 'dsh-screenshot', 'dshmarket', 'argparse', 'js-yaml', 'undici')
 $factorySkillNames = @('editorial-diagram-system', 'grilling', 'pele-diagram', 'skill-creator', 'skillhub-cli', 'svg-to-visio')
