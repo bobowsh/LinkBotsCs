@@ -171,6 +171,40 @@ public static class PageInjection
         })();
         """;
 
+    /// <summary>
+    /// The page should open on the Bots view (dsh-bots #118): its client enters the view once when
+    /// the layout service comes up, but if that one try runs before the Bots main panel is registered
+    /// it throws and is only retried on a later panel change — so the page can stay on the default
+    /// home. If the Bots entry is in the sidebar and no panel is shown after a short grace period,
+    /// click that entry once, the same click the person would make. A page that already shows a
+    /// panel, a person already using the page, or a profile without Bots is left alone.
+    /// </summary>
+    public const string BotsStartupScript = """
+        (() => {
+          if (location.hostname === 'linkbotcs.boot') return;
+          const GRACE_MS = 1500;
+          const TIMEOUT_MS = 60000;
+          const startedAt = Date.now();
+          let seenAt = 0;
+          let done = false;
+          const cancel = () => { done = true; };
+          document.addEventListener('pointerdown', cancel, { capture: true, once: true });
+          document.addEventListener('keydown', cancel, { capture: true, once: true });
+          const tick = () => {
+            if (done) return;
+            if (Date.now() - startedAt > TIMEOUT_MS) { done = true; return; }
+            if (document.querySelector('[data-global-panel]')) { done = true; return; }
+            const nav = document.querySelector('button[aria-label="Bots"]');
+            if (!nav) { setTimeout(tick, 250); return; }
+            if (seenAt === 0) { seenAt = Date.now(); setTimeout(tick, 250); return; }
+            if (Date.now() - seenAt < GRACE_MS) { setTimeout(tick, 250); return; }
+            done = true;
+            try { nav.click(); } catch {}
+          };
+          setTimeout(tick, 0);
+        })();
+        """;
+
     /// <summary>All the page scripts, in order.</summary>
-    public static string InitScript => DesktopMarkerScript + "\n" + HideOfficialEntriesScript + "\n" + FrameScript + "\n" + BootBridgeScript + "\n" + BootChromeScript;
+    public static string InitScript => DesktopMarkerScript + "\n" + HideOfficialEntriesScript + "\n" + FrameScript + "\n" + BootBridgeScript + "\n" + BootChromeScript + "\n" + BotsStartupScript;
 }
