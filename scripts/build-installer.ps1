@@ -75,10 +75,14 @@ if ($LASTEXITCODE -ne 0) { throw "prune-dsh-runtime failed: $LASTEXITCODE" }
 if ($LASTEXITCODE -ne 0) { throw "patch-dsh-runtime failed: $LASTEXITCODE" }
 
 # Factory payload: the plugin bundles, the factory skills, and the officecli tool.
-$factoryPluginNames = @('@kadaliao', 'dsh-screenshot', 'dshmarket', 'argparse', 'js-yaml', 'undici')
+$factoryPluginNames = @('@kadaliao', 'dsh-screenshot', 'dsh-weknora-library', 'dshmarket', 'argparse', 'js-yaml', 'undici')
 $factorySkillNames = @('editorial-diagram-system', 'grilling', 'pele-diagram', 'skill-creator', 'skillhub-cli', 'svg-to-visio')
 $factory = Join-Path $stage 'app\factory'
 New-Item -ItemType Directory -Path (Join-Path $factory 'plugins'), (Join-Path $factory 'skills') -Force | Out-Null
+
+# A factory plugin may be a link to a development checkout (dsh-weknora-library is): copy what the
+# package ships and leave its repo furniture (.git, .worktrees, node_modules) behind.
+$factoryCopyExcludes = @('.git', '.worktrees', 'node_modules', '.npm-cache', '*.pdb')
 
 foreach ($name in $factoryPluginNames) {
   $src = Join-Path $FactoryPluginsDir $name
@@ -92,7 +96,11 @@ foreach ($name in $factoryPluginNames) {
   }
   $dest = Join-Path $factory "plugins\$name"
   New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
-  Copy-Item -LiteralPath $src -Destination $dest -Recurse -Force
+  $copyArgs = @("`"$src`"", "`"$dest`"", '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+  foreach ($exclude in $factoryCopyExcludes) { $copyArgs += '/XD'; $copyArgs += $exclude }
+  $copyArgs += '/XF'; $copyArgs += '*.pdb'
+  $rc = Start-Process -FilePath 'robocopy' -ArgumentList $copyArgs -Wait -PassThru -NoNewWindow
+  if ($rc.ExitCode -ge 8) { throw "factory plugin copy failed for $name : $($rc.ExitCode)" }
 }
 
 foreach ($name in $factorySkillNames) {

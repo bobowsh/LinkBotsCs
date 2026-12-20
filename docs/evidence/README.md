@@ -87,3 +87,52 @@ NSIS：默认安装目录 `D:\LinkBots-cs`；装 `app`（LinkBotsCs.exe 等）+ 
 - 运行后任务栏图标：`10-app-icon-taskbar.png`（全桌面）+ `10b-app-icon-taskbar-zoom.png`（任务栏放大，最右的蓝紫机器人脸）。
 - 快捷方式图标：`11-app-icon-shortcut.png`（桌面上的 LinkBotsCs.lnk，per-user 静默安装生成；放大 `11b-app-icon-shortcut-zoom.png`）；IconLocation = `<dir>\app\LinkBotsCs.ico,0`，Target = `<dir>\app\LinkBotsCs.exe`。
 - 安装（最终 base c527e6e 的 per-user 静默安装）：`LinkBotsCs-Setup.exe /S /D=<临时目录>` 不需要管理员/UAC，装出 app\LinkBotsCs.exe + app\LinkBotsCs.ico；桌面与开始菜单的 LinkBotsCs.lnk 都生成了，HKCU\Software\LinkBotsCs 的 InstallDir 写入成功。
+
+## 出厂插件 weknora 侧边栏显示（LBCS-7，2026-12-20）
+
+根因：LinkBotsCs 的出厂载荷从未包含 `dsh-weknora-library`——`src/LinkBotsCs/FactorySeed.cs` 的 `Bundles` 与
+`scripts/build-installer.ps1` 的 `$factoryPluginNames` 都漏了它，装好的 `app\factory\plugins` 与 profile 的
+`dsh.profile.bundles` 里都没有它，所以侧边栏没有「资料库」入口。另外 `MainForm` 只在新建 profile 时铺出厂载荷，
+老安装的 profile 已存在就永远不会补。
+
+改动：`FactorySeed.Bundles` 加 `dsh-weknora-library`；`build-installer.ps1` 出厂插件加它并用 robocopy 排除
+`.git/.worktrees/node_modules/*.pdb`（它的源是指向开发仓库的 junction）；`ProfileBootstrap.MergeBundles` 把老 profile
+还缺的出厂 bundle 追加进 `dsh.profile.bundles`（保序、去重、不覆盖已有，manifest 读坏了不动文件）；`MainForm` 改成
+factory 存在时一律 `FactorySeed.Copy`（只补缺文件，不覆盖）+ `MergeBundles`。
+
+- 单测：`dotnet run --project tests\LinkBotsCs.Tests\LinkBotsCs.Tests.csproj -c Release` → **138 passed, 0 failed**
+  （新增：Bundles 含 weknora 且顺序在 dshmarket 前；ProfileBootstrap 新建的 manifest 含它；MergeBundles 追加缺的 bundle、保留原有顺序、去重、幂等；其他字段 dependencies/extra/name 保留；非字符串条目、非对象根、读不了的 manifest 不写；只读 manifest 写失败不抛出；bundles 非数组/含 null 也不写；写盘是临时文件 + 原子替换、成功后不留 .tmp）。
+- 安装包：`powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1` → `dist\LinkBotsCs-Setup.exe` 66,779,673 字节。
+  stage 的 `app\factory\plugins\dsh-weknora-library\` 有 `index.js`、`lib\client.js`、`dist\`、`cordis.patch.yml`、`locale\` 等；
+  没有 `.git` / `.worktrees`；整个 stage 没有 `*.pdb`。
+- 静默安装：`dist\LinkBotsCs-Setup.exe /S /D=<临时目录>` → 退出码 0（无弹窗）；装出
+  `<dir>\app\factory\plugins\dsh-weknora-library\lib\client.js`。
+- 首次启动（隔离的 `LINKBOTS_CS_APP_DATA` / `LINKBOTS_CS_DSH_HOME`）：`<dir>\data\profiles\linkbot\package.json` 的
+  `dsh.profile.bundles` = dsh-base, dsh-web-app, @kadaliao/dsh-bots, dsh-screenshot, **dsh-weknora-library**, dshmarket,
+  forge-bundle；`<dir>\data\profiles\linkbot\node_modules\dsh-weknora-library\lib\client.js` 存在；DSH host 的页面
+  插件 client bundle 列表里出现 `dsh-weknora-library/client.js`。
+- 真机走查（cua-driver 对真窗口 `pid 29928 / window_id 6622112`，LinkBotsCs.exe，1280×820）：
+  - `12-weknora-sidebar.png`：左侧栏「全局面板」里出现「资料库」入口（在「自动化任务」与「Bots」之间），
+    UIA 树有 Button "资料库" 与 Button "从侧边栏取消固定资料库"。
+  - `13-weknora-library-page.png`：点「资料库」打开资料库页面——副导航 最近 / 我的资料 4 / 团队资料 0 / 新建知识库，
+    「23 条记录」「3.5 MB」，最近访问列表（README.md、DJI_Avata... pdf、Vibe 知识视频… 等，状态 已解析/解析失败），
+    顶栏「搜索资料（回车）」「+ 新建」。用的是用户环境里的 WEKNORA_BASE_URL / WEKNORA_API_KEY / WEKNORA_TENANT_ID。
+  - 对照（未传 WEKNORA 凭据时）：同一页面显示「无法读取知识库列表：Unauthorized: missing authentication」+ 重试，
+    说明页面/入口是插件自己渲染的、数据由 /api/weknora-library 路由读。
+- 老安装升级路径（文字证据，界面与首次启动完全一致，故不再附重复截图）：把已装实例 profile manifest 的 bundles
+  去掉 weknora、并删掉 `node_modules\dsh-weknora-library`，模拟老安装：
+
+  ```json
+  "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@kadaliao/dsh-bots",
+              "dsh-screenshot", "dshmarket", "@deepseek-ai/dsh-experimental-forge-bundle"]
+  ```
+
+  启动一次后 manifest 变成（原有顺序不变，weknora 追加在末尾，没有重复）：
+
+  ```json
+  "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@kadaliao/dsh-bots",
+              "dsh-screenshot", "dshmarket", "@deepseek-ai/dsh-experimental-forge-bundle",
+              "dsh-weknora-library"]
+  ```
+
+  `node_modules\dsh-weknora-library\lib\client.js` 同时被 `FactorySeed.Copy` 补齐，侧边栏出现「资料库」。

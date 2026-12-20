@@ -2,15 +2,19 @@ namespace LinkBotsCs;
 
 /// <summary>
 /// The factory payload the installer ships beside the app (<c>app\factory</c>): the plugin bundles
-/// the LinkBots shell comes with (dsh-bots, dsh-screenshot, dshmarket, the forge bundle) and the
-/// factory skills. A fresh DSH home gets them on first start through ProfileBootstrap.Ensure +
-/// Copy; an existing DSH home is left alone.
+/// the LinkBots shell comes with (dsh-bots, dsh-screenshot, dsh-weknora-library, dshmarket, the
+/// forge bundle) and the factory skills. A fresh DSH home gets them on first start through
+/// ProfileBootstrap.Ensure + Copy; an existing DSH home only gets what it lacks (Copy never
+/// overwrites, and MainForm merges the bundles its profile does not list yet).
 /// </summary>
 public static class FactorySeed
 {
     /// <summary>The factory plugin bundles, after DSH's own dsh-base and dsh-web-app.</summary>
     public static readonly string[] Bundles =
-        ["@kadaliao/dsh-bots", "dsh-screenshot", "dshmarket", "@deepseek-ai/dsh-experimental-forge-bundle"];
+    [
+        "@kadaliao/dsh-bots", "dsh-screenshot", "dsh-weknora-library", "dshmarket",
+        "@deepseek-ai/dsh-experimental-forge-bundle",
+    ];
 
     /// <summary>Whether the install carries a factory payload (the installer stages it).</summary>
     public static bool Present(string appDir) => Directory.Exists(Path.Combine(appDir, "factory"));

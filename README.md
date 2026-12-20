@@ -75,10 +75,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
   - 补丁（照 LinkBots）：LinkBots 给 dsh-runtime 打的「Windows 标题栏折叠后仍保留 56px 图标栏、并隐藏鲸鱼」补丁（搬自 `D:\LinkBots\backup\dsh-rail-patch-20261218-2225` 的两个脚本，已打过就跳过）。
 - 安装包载荷是**一个 7z**（`dist\stage\payload.7z`）+ 自带 `7za.exe`：安装时用 7za 一次解压整个目录树到 `D:\LinkBots-cs`（NSIS 逐个小文件写很慢）；`ShowInstDetails nevershow` 不再刷屏。安装包 128.5MB → 73.8MB → 66.6MB（裁到 213MB 运行时后），装 18k 文件约 2 分钟以内（本机约 110-125s）。
 - 出厂内容（`app\factory` + `app\officecli`，首次启动、全新 DSH home 时放进 `D:\LinkBots-cs\data`）：
-  - plugins：@kadaliao/dsh-bots、dsh-screenshot、dshmarket（+ 其依赖 argparse / js-yaml / undici）
+  - plugins：@kadaliao/dsh-bots、dsh-screenshot、dsh-weknora-library（左侧栏「资料库」）、dshmarket（+ 其依赖 argparse / js-yaml / undici）
   - skills：editorial-diagram-system、grilling、pele-diagram、skill-creator、skillhub-cli、svg-to-visio（+ officecli 技能）
   - officecli：npm 包装 + `runtime\officecli.exe`；DSH Host 的 PATH 加 `app\officecli\bin`、`OFFICECLI_BIN` 指向 exe
   - 首次启动时 `ProfileBootstrap.Ensure(dshHome, FactorySeed.Bundles)` 把 factory bundle 写进 linkbot profile，`FactorySeed.Copy` 把 plugins 放 profile 的 node_modules、skills 放 `<dshHome>\skills`
+  - 老安装（profile 已存在）也会补齐：`FactorySeed.Copy` 只补缺的文件、不覆盖已有文件（只补缺，不会升级已存在的同名插件文件），`ProfileBootstrap.MergeBundles` 把 profile 里还没有的 factory bundle 追加进去（保序、去重；读不了/写不了的 manifest 原样不动，不让启动失败；写盘先写临时文件再原子替换，不会留下半个 manifest）——否则后加的出厂插件（dsh-weknora-library）只会躺在 node_modules 里、永远不会被加载
+  - weknora 的部署地址/凭据从启动进程的环境变量读：`WEKNORA_BASE_URL` / `WEKNORA_API_KEY` / `WEKNORA_TENANT_ID`（不设就用插件默认 `http://localhost:8080/api/v1` 且不带认证）
 
 ### 开发时直接跑（不装安装包）
 
