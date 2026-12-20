@@ -196,12 +196,55 @@ try
     using (var bootError = JsonDocument.Parse(BootPage.ErrorMessage("boom")))
         Check(bootError.RootElement.GetProperty("error").GetString() == "boom",
             "BootPage.ErrorMessage carries the failure text");
+    using (var bootKernel = JsonDocument.Parse(BootPage.KernelMessage("dsh 内核 0.2.2-rc.5")))
+        Check(bootKernel.RootElement.GetProperty("kernel").GetString() == "dsh 内核 0.2.2-rc.5"
+            && bootKernel.RootElement.GetProperty("source").GetString() == "linkbot-cs-kernel",
+            "BootPage.KernelMessage carries the kernel line and marks it a shell message");
+
+    // ---- DshVersion: the kernel version of the runtime on disk, never a constant ----
+    var versionRt = Path.Combine(temp, "version-rt");
+    var dshPkgDir = Path.Combine(versionRt, "node_modules", "@deepseek-ai", "dsh");
+    Directory.CreateDirectory(dshPkgDir);
+    File.WriteAllText(Path.Combine(dshPkgDir, "package.json"),
+        "{\"name\":\"@deepseek-ai/dsh\",\"version\":\"0.2.2-rc.5\"}");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion reads the shipped dsh package version");
+    Check(DshVersion.Label("0.2.2-rc.5") == "dsh 内核 0.2.2-rc.5", "DshVersion.Label names the kernel and its version");
+    File.WriteAllText(Path.Combine(versionRt, "runtime.json"), "{\"dsh\":\"9.9.9\"}");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion prefers the package over runtime.json");
+
+    var fallbackRt = Path.Combine(temp, "version-fallback");
+    Directory.CreateDirectory(fallbackRt);
+    File.WriteAllText(Path.Combine(fallbackRt, "runtime.json"), "{\"dsh\":\"0.3.0\"}");
+    Check(DshVersion.Read(fallbackRt) == "0.3.0", "DshVersion falls back to runtime.json without the package");
+
+    var noVersionRt = Path.Combine(temp, "version-none");
+    Directory.CreateDirectory(Path.Combine(noVersionRt, "node_modules", "@deepseek-ai", "dsh"));
+    File.WriteAllText(Path.Combine(noVersionRt, "node_modules", "@deepseek-ai", "dsh", "package.json"), "{}");
+    Check(DshVersion.Read(noVersionRt) is null, "DshVersion returns null when the version is missing");
+    Check(DshVersion.Read(Path.Combine(temp, "no-runtime")) is null, "DshVersion tolerates a missing runtime");
+    Check(DshVersion.Read(null) is null, "DshVersion tolerates null");
+    Check(DshVersion.Label(null) == "dsh 内核", "DshVersion.Label still names the kernel without a version");
+    Check(DshVersion.Label("  ") == "dsh 内核", "DshVersion.Label ignores a blank version");
+    Check(DshVersion.Label(" 1.2.3 ") == "dsh 内核 1.2.3", "DshVersion.Label trims the version");
+
+    File.WriteAllText(Path.Combine(versionRt, "runtime.json"), "not json");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion tolerates a broken runtime.json when the package has it");
+    File.WriteAllText(Path.Combine(fallbackRt, "runtime.json"), "not json");
+    Check(DshVersion.Read(fallbackRt) is null, "DshVersion tolerates a broken runtime.json");
     Check(PageInjection.BootBridgeScript.Contains("window.linkbot"), "BootBridgeScript defines window.linkbot");
     Check(PageInjection.BootBridgeScript.Contains("onStatus") && PageInjection.BootBridgeScript.Contains("retry")
         && PageInjection.BootBridgeScript.Contains("openPath"), "BootBridgeScript exposes onStatus/retry/openPath");
     Check(PageInjection.InitScript.Contains("window.linkbot"), "InitScript includes the boot bridge");
     Check(PageInjection.BootChromeScript.Contains("linkbot-cs-caption") && PageInjection.BootChromeScript.Contains("boot-chrome.css"),
         "BootChromeScript adds the caption buttons over the boot page via boot-chrome.css");
+    Check(PageInjection.BootChromeScript.Contains("linkbot-cs-kernel") && PageInjection.BootChromeScript.Contains("payload.kernel")
+        && PageInjection.BootChromeScript.Contains("line.textContent = kernel")
+        && !PageInjection.BootChromeScript.Contains("innerHTML = kernel"),
+        "BootChromeScript adds the DSH kernel line and fills it as text (never as HTML)");
+    Check(PageInjection.BootBridgeScript.Contains("payload.source) return"),
+        "BootBridgeScript keeps shell-only messages away from the page's onStatus listeners");
+    Check(PageInjection.BootChromeScript.Contains("payload.source !== 'linkbot-cs-kernel'"),
+        "BootChromeScript only takes kernel messages marked as its own");
     Check(PageInjection.FrameScript.Contains("location.hostname === 'linkbotcs.boot'"),
         "FrameScript leaves the boot page to BootChromeScript (its CSP blocks an injected style)");
 
@@ -217,6 +260,10 @@ try
             && bootHtml.Contains("role=\"progressbar\"") && bootHtml.Contains("启动失败"),
             "boot.html is the Electron boot page (LB mark, LinkBot title, progress bar, failure block)");
     }
+    var bootChromeCss = Path.Combine(bootDir, "boot-chrome.css");
+    if (File.Exists(bootChromeCss))
+        Check(File.ReadAllText(bootChromeCss).Contains("#linkbot-cs-kernel"),
+            "boot-chrome.css styles the DSH kernel line");
     // ---- AppIcon: the multi-size .ico is embedded in the LinkBotsCs assembly ----
     using (var iconStream = typeof(AppIcon).Assembly.GetManifestResourceStream(AppIcon.ResourceName))
     {

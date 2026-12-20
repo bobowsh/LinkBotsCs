@@ -32,4 +32,13 @@ public static class BootPage
 
     /// <summary>The message the page's onStatus handler takes for a failure ({error}).</summary>
     public static string ErrorMessage(string message) => JsonSerializer.Serialize(new { error = message });
+
+    /// <summary>
+    /// The message the boot chrome's kernel line takes ({kernel}): the DSH kernel version the shell
+    /// is starting, shown under the progress line (see <see cref="DshVersion.Label"/>). The
+    /// <c>source</c> marks it as a shell message, so the bridge keeps it away from the boot page's
+    /// own onStatus handler (that one would take it for a progress line and blank the status).
+    /// </summary>
+    public static string KernelMessage(string label) =>
+        JsonSerializer.Serialize(new { source = "linkbot-cs-kernel", kernel = label });
 }
