@@ -15,7 +15,7 @@ LinkBots 的 C# 轻量桌面版壳：一个 WinForms + WebView2 的 Windows 桌�
 ## 架构
 
 ```
-LinkBotsCs.exe (WinForms, WinExe)
+LinkBots.exe (WinForms, WinExe；源码项目名仍是 LinkBotsCs)
   ├─ DshHost            启动 DSH CLI:  node bin.js --profile linkbot --port <p> --no-open
   │                     stdout 打印 `dsh web: http://127.0.0.1:<p>/?token=...`，从中读地址
   └─ WebView2           首次用带 token 的地址换 cookie，之后就是 http://127.0.0.1:<p>/
@@ -64,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 - 运行时默认取 `D:\LinkBots\app\resources\dsh-runtime`（LinkBots 已装好的那份，版本 0.2.2-rc.5），`node.exe` 默认取 PATH 上的 `node.exe`（需 >= 24.9）。
   可以用 `-RuntimeDir` / `-NodeExe` 指定别的路径。
 - 产物：`dist\LinkBotsCs-Setup.exe`，默认装到 `D:\LinkBots-cs`：
-  - `D:\LinkBots-cs\app\LinkBotsCs.exe` 及依赖
+  - `D:\LinkBots-cs\app\LinkBots.exe` 及依赖
   - `D:\LinkBots-cs\app\runtime\node.exe`
   - `D:\LinkBots-cs\app\runtime\dsh-runtime\...`（node_modules\@deepseek-ai\dsh 等）
   - `D:\LinkBots-cs\data\` —— DSH home（壳的默认 DSH_HOME；首次启动后放 profile、会话、凭据）

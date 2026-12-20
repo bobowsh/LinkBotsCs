@@ -237,6 +237,41 @@ try
     }
     using (var icon = AppIcon.Load())
         Check(icon is not null && icon.Width > 0 && icon.Height > 0, "AppIcon.Load returns an Icon");
+
+    // ---- The shell's produced executable is LinkBots.exe (the request), not LinkBotsCs.exe ----
+    // The AssemblyName drives the output file name; keep it pinned so a revert cannot slip through.
+    var shellAssembly = typeof(AppIcon).Assembly;
+    Check(string.Equals(shellAssembly.GetName().Name, "LinkBots", StringComparison.Ordinal),
+        $"the shell assembly is named LinkBots (so it builds LinkBots.exe), got '{shellAssembly.GetName().Name}'");
+    Check(string.Equals(Path.GetFileNameWithoutExtension(shellAssembly.Location), "LinkBots", StringComparison.OrdinalIgnoreCase),
+        $"the shell output next to the tests is LinkBots, got '{Path.GetFileName(shellAssembly.Location)}'");
+
+    // ---- The installer must launch the same exe name, and keep its UTF-8 BOM ----
+    // The NSIS script carries Chinese strings (e.g. "正在解压…"), so makensis needs the BOM to read it
+    // as UTF-8; without it the build fails with "Bad text encoding".
+    var nsiPath = FindRepoFile("installer", "LinkBotsCs.nsi");
+    Check(nsiPath is not null, "installer/LinkBotsCs.nsi is reachable from the test output");
+    if (nsiPath is not null)
+    {
+        var nsiBytes = File.ReadAllBytes(nsiPath);
+        var nsi = System.Text.Encoding.UTF8.GetString(nsiBytes);
+        Check(nsiBytes.Length >= 3 && nsiBytes[0] == 0xEF && nsiBytes[1] == 0xBB && nsiBytes[2] == 0xBF,
+            "installer keeps its UTF-8 BOM (makensis reads the Chinese strings as UTF-8 only then)");
+        Check(nsi.Contains(@"app\LinkBots.exe"), "installer refers to app\\LinkBots.exe");
+        Check(!nsi.Contains("LinkBotsCs.exe"), "installer no longer refers to LinkBotsCs.exe");
+        Check(nsi.Contains(@"$INSTDIR\app\LinkBots.exe") && nsi.Contains("DisplayIcon"),
+            "installer's shortcuts/DisplayIcon use LinkBots.exe");
+        Check(nsi.Contains(@"$APPDATA\LinkBotsCs*"), "uninstall also matches WebView2 children under %APPDATA%\\LinkBotsCs");
+
+        // The uninstall command sits in a single-quoted NSIS string: a bare '' ends the string instead
+        // of escaping a quote, so the command is silently truncated at the first one (makensis still
+        // exits 0). Quotes inside must be $\' - pinned here because the breakage is invisible at build.
+        var uninstallLine = nsi.Split('\n').FirstOrDefault(l => l.Contains("Get-CimInstance")) ?? string.Empty;
+        Check(uninstallLine.Contains(@"$\'"), "the uninstall command escapes its single quotes as $\\' (not '')");
+        Check(!uninstallLine.Contains("''"), "the uninstall command has no bare '' (it would truncate the command)");
+        Check(uninstallLine.Contains("Where-Object") && uninstallLine.Contains("Stop-Process"),
+            "the uninstall command still carries the whole filter and the Stop-Process action");
+    }
 }
 finally
 {
@@ -262,4 +297,17 @@ static List<int> IcoSizes(byte[] ico)
         if (width == height) sizes.Add(width);
     }
     return sizes;
+}
+
+// Walk up from the test output to the repository root and return <repo>\<parts>, or null.
+static string? FindRepoFile(params string[] parts)
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null)
+    {
+        var candidate = Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray());
+        if (File.Exists(candidate)) return candidate;
+        dir = dir.Parent;
+    }
+    return null;
 }

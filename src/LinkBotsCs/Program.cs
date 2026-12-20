@@ -25,13 +25,23 @@ internal static class Program
 
     private static void BringExistingToFront()
     {
-        foreach (var process in Process.GetProcessesByName("LinkBotsCs"))
+        // Look the same image up by name (LinkBots), then keep only the one running this very exe
+        // (same full path). The Electron LinkBots shell shares the name but lives elsewhere, so a
+        // path check avoids raising the wrong window; nothing here hard-codes the exe name.
+        var selfPath = Environment.ProcessPath;
+        foreach (var process in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))
         {
             if (process.Id == Environment.ProcessId || process.MainWindowHandle == IntPtr.Zero) continue;
+            if (selfPath is not null && !string.Equals(SafePath(process), selfPath, StringComparison.OrdinalIgnoreCase)) continue;
             ShowWindow(process.MainWindowHandle, SW_RESTORE);
             SetForegroundWindow(process.MainWindowHandle);
             return;
         }
+    }
+
+    private static string? SafePath(Process process)
+    {
+        try { return process.MainModule?.FileName; } catch { return null; }
     }
 
     private const int SW_RESTORE = 9;
