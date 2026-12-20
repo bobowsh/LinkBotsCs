@@ -196,12 +196,55 @@ try
     using (var bootError = JsonDocument.Parse(BootPage.ErrorMessage("boom")))
         Check(bootError.RootElement.GetProperty("error").GetString() == "boom",
             "BootPage.ErrorMessage carries the failure text");
+    using (var bootKernel = JsonDocument.Parse(BootPage.KernelMessage("dsh 内核 0.2.2-rc.5")))
+        Check(bootKernel.RootElement.GetProperty("kernel").GetString() == "dsh 内核 0.2.2-rc.5"
+            && bootKernel.RootElement.GetProperty("source").GetString() == "linkbot-cs-kernel",
+            "BootPage.KernelMessage carries the kernel line and marks it a shell message");
+
+    // ---- DshVersion: the kernel version of the runtime on disk, never a constant ----
+    var versionRt = Path.Combine(temp, "version-rt");
+    var dshPkgDir = Path.Combine(versionRt, "node_modules", "@deepseek-ai", "dsh");
+    Directory.CreateDirectory(dshPkgDir);
+    File.WriteAllText(Path.Combine(dshPkgDir, "package.json"),
+        "{\"name\":\"@deepseek-ai/dsh\",\"version\":\"0.2.2-rc.5\"}");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion reads the shipped dsh package version");
+    Check(DshVersion.Label("0.2.2-rc.5") == "dsh 内核 0.2.2-rc.5", "DshVersion.Label names the kernel and its version");
+    File.WriteAllText(Path.Combine(versionRt, "runtime.json"), "{\"dsh\":\"9.9.9\"}");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion prefers the package over runtime.json");
+
+    var fallbackRt = Path.Combine(temp, "version-fallback");
+    Directory.CreateDirectory(fallbackRt);
+    File.WriteAllText(Path.Combine(fallbackRt, "runtime.json"), "{\"dsh\":\"0.3.0\"}");
+    Check(DshVersion.Read(fallbackRt) == "0.3.0", "DshVersion falls back to runtime.json without the package");
+
+    var noVersionRt = Path.Combine(temp, "version-none");
+    Directory.CreateDirectory(Path.Combine(noVersionRt, "node_modules", "@deepseek-ai", "dsh"));
+    File.WriteAllText(Path.Combine(noVersionRt, "node_modules", "@deepseek-ai", "dsh", "package.json"), "{}");
+    Check(DshVersion.Read(noVersionRt) is null, "DshVersion returns null when the version is missing");
+    Check(DshVersion.Read(Path.Combine(temp, "no-runtime")) is null, "DshVersion tolerates a missing runtime");
+    Check(DshVersion.Read(null) is null, "DshVersion tolerates null");
+    Check(DshVersion.Label(null) == "dsh 内核", "DshVersion.Label still names the kernel without a version");
+    Check(DshVersion.Label("  ") == "dsh 内核", "DshVersion.Label ignores a blank version");
+    Check(DshVersion.Label(" 1.2.3 ") == "dsh 内核 1.2.3", "DshVersion.Label trims the version");
+
+    File.WriteAllText(Path.Combine(versionRt, "runtime.json"), "not json");
+    Check(DshVersion.Read(versionRt) == "0.2.2-rc.5", "DshVersion tolerates a broken runtime.json when the package has it");
+    File.WriteAllText(Path.Combine(fallbackRt, "runtime.json"), "not json");
+    Check(DshVersion.Read(fallbackRt) is null, "DshVersion tolerates a broken runtime.json");
     Check(PageInjection.BootBridgeScript.Contains("window.linkbot"), "BootBridgeScript defines window.linkbot");
     Check(PageInjection.BootBridgeScript.Contains("onStatus") && PageInjection.BootBridgeScript.Contains("retry")
         && PageInjection.BootBridgeScript.Contains("openPath"), "BootBridgeScript exposes onStatus/retry/openPath");
     Check(PageInjection.InitScript.Contains("window.linkbot"), "InitScript includes the boot bridge");
     Check(PageInjection.BootChromeScript.Contains("linkbot-cs-caption") && PageInjection.BootChromeScript.Contains("boot-chrome.css"),
         "BootChromeScript adds the caption buttons over the boot page via boot-chrome.css");
+    Check(PageInjection.BootChromeScript.Contains("linkbot-cs-kernel") && PageInjection.BootChromeScript.Contains("payload.kernel")
+        && PageInjection.BootChromeScript.Contains("line.textContent = kernel")
+        && !PageInjection.BootChromeScript.Contains("innerHTML = kernel"),
+        "BootChromeScript adds the DSH kernel line and fills it as text (never as HTML)");
+    Check(PageInjection.BootBridgeScript.Contains("payload.source) return"),
+        "BootBridgeScript keeps shell-only messages away from the page's onStatus listeners");
+    Check(PageInjection.BootChromeScript.Contains("payload.source !== 'linkbot-cs-kernel'"),
+        "BootChromeScript only takes kernel messages marked as its own");
     Check(PageInjection.FrameScript.Contains("location.hostname === 'linkbotcs.boot'"),
         "FrameScript leaves the boot page to BootChromeScript (its CSP blocks an injected style)");
 
@@ -217,6 +260,10 @@ try
             && bootHtml.Contains("role=\"progressbar\"") && bootHtml.Contains("启动失败"),
             "boot.html is the Electron boot page (LB mark, LinkBot title, progress bar, failure block)");
     }
+    var bootChromeCss = Path.Combine(bootDir, "boot-chrome.css");
+    if (File.Exists(bootChromeCss))
+        Check(File.ReadAllText(bootChromeCss).Contains("#linkbot-cs-kernel"),
+            "boot-chrome.css styles the DSH kernel line");
     // ---- AppIcon: the multi-size .ico is embedded in the LinkBotsCs assembly ----
     using (var iconStream = typeof(AppIcon).Assembly.GetManifestResourceStream(AppIcon.ResourceName))
     {
@@ -237,6 +284,41 @@ try
     }
     using (var icon = AppIcon.Load())
         Check(icon is not null && icon.Width > 0 && icon.Height > 0, "AppIcon.Load returns an Icon");
+
+    // ---- The shell's produced executable is LinkBots.exe (the request), not LinkBotsCs.exe ----
+    // The AssemblyName drives the output file name; keep it pinned so a revert cannot slip through.
+    var shellAssembly = typeof(AppIcon).Assembly;
+    Check(string.Equals(shellAssembly.GetName().Name, "LinkBots", StringComparison.Ordinal),
+        $"the shell assembly is named LinkBots (so it builds LinkBots.exe), got '{shellAssembly.GetName().Name}'");
+    Check(string.Equals(Path.GetFileNameWithoutExtension(shellAssembly.Location), "LinkBots", StringComparison.OrdinalIgnoreCase),
+        $"the shell output next to the tests is LinkBots, got '{Path.GetFileName(shellAssembly.Location)}'");
+
+    // ---- The installer must launch the same exe name, and keep its UTF-8 BOM ----
+    // The NSIS script carries Chinese strings (e.g. "正在解压…"), so makensis needs the BOM to read it
+    // as UTF-8; without it the build fails with "Bad text encoding".
+    var nsiPath = FindRepoFile("installer", "LinkBotsCs.nsi");
+    Check(nsiPath is not null, "installer/LinkBotsCs.nsi is reachable from the test output");
+    if (nsiPath is not null)
+    {
+        var nsiBytes = File.ReadAllBytes(nsiPath);
+        var nsi = System.Text.Encoding.UTF8.GetString(nsiBytes);
+        Check(nsiBytes.Length >= 3 && nsiBytes[0] == 0xEF && nsiBytes[1] == 0xBB && nsiBytes[2] == 0xBF,
+            "installer keeps its UTF-8 BOM (makensis reads the Chinese strings as UTF-8 only then)");
+        Check(nsi.Contains(@"app\LinkBots.exe"), "installer refers to app\\LinkBots.exe");
+        Check(!nsi.Contains("LinkBotsCs.exe"), "installer no longer refers to LinkBotsCs.exe");
+        Check(nsi.Contains(@"$INSTDIR\app\LinkBots.exe") && nsi.Contains("DisplayIcon"),
+            "installer's shortcuts/DisplayIcon use LinkBots.exe");
+        Check(nsi.Contains(@"$APPDATA\LinkBotsCs*"), "uninstall also matches WebView2 children under %APPDATA%\\LinkBotsCs");
+
+        // The uninstall command sits in a single-quoted NSIS string: a bare '' ends the string instead
+        // of escaping a quote, so the command is silently truncated at the first one (makensis still
+        // exits 0). Quotes inside must be $\' - pinned here because the breakage is invisible at build.
+        var uninstallLine = nsi.Split('\n').FirstOrDefault(l => l.Contains("Get-CimInstance")) ?? string.Empty;
+        Check(uninstallLine.Contains(@"$\'"), "the uninstall command escapes its single quotes as $\\' (not '')");
+        Check(!uninstallLine.Contains("''"), "the uninstall command has no bare '' (it would truncate the command)");
+        Check(uninstallLine.Contains("Where-Object") && uninstallLine.Contains("Stop-Process"),
+            "the uninstall command still carries the whole filter and the Stop-Process action");
+    }
 }
 finally
 {
@@ -262,4 +344,17 @@ static List<int> IcoSizes(byte[] ico)
         if (width == height) sizes.Add(width);
     }
     return sizes;
+}
+
+// Walk up from the test output to the repository root and return <repo>\<parts>, or null.
+static string? FindRepoFile(params string[] parts)
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null)
+    {
+        var candidate = Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray());
+        if (File.Exists(candidate)) return candidate;
+        dir = dir.Parent;
+    }
+    return null;
 }

@@ -106,6 +106,8 @@ public static class PageInjection
     /// <c>onStatus(listener)</c> receives <c>{text}</c> progress lines and <c>{error}</c> failures,
     /// <c>retry()</c> starts the Host again, <c>openPath('logs'|'data')</c> opens a folder. Here the
     /// page's chrome.webview postMessage pair carries the same calls; MainForm answers them.
+    /// A payload carrying a <c>source</c> is a shell message for the shell's own boot chrome (the
+    /// DSH kernel line, BootChromeScript) and is not passed on to the page's listeners.
     /// </summary>
     public const string BootBridgeScript = """
         (() => {
@@ -114,6 +116,7 @@ public static class PageInjection
             window.chrome.webview.addEventListener('message', (event) => {
               let payload = event.data;
               if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { return; } }
+              if (payload && typeof payload === 'object' && payload.source) return;
               for (const listener of listeners.slice()) { try { listener(payload); } catch {} }
             });
           } catch {}
@@ -134,12 +137,39 @@ public static class PageInjection
     /// them from its native titleBarOverlay; here they are HTML like FrameScript's, but the boot
     /// page's CSP (style-src 'self') blocks an injected &lt;style&gt;, so the rules come from the
     /// same-origin boot-chrome.css this script links.
+    /// The DSH kernel line under the progress line is added here too: the boot page itself is the
+    /// Electron shell's, copied verbatim, so the shell adds its own element beside #status and fills
+    /// it from the <c>{kernel}</c> message MainForm posts once it knows the runtime's version.
     /// </summary>
     public const string BootChromeScript = """
         (() => {
           if (location.hostname !== 'linkbotcs.boot') return;
           const post = (act) => { try { window.chrome.webview.postMessage(JSON.stringify({ source: 'linkbot-cs-caption', act })); } catch {} };
           const isControl = (el) => !!(el && el.closest && el.closest('button, a, input, select, textarea, [role="button"], [contenteditable]'));
+          let kernel = '';
+          const showKernel = () => {
+            const status = document.getElementById('status');
+            if (!status || !status.parentNode) return false;
+            let line = document.getElementById('linkbot-cs-kernel');
+            if (!line) {
+              line = document.createElement('p');
+              line.id = 'linkbot-cs-kernel';
+              line.className = 'kernel';
+              status.parentNode.insertBefore(line, status.nextSibling);
+            }
+            line.textContent = kernel;
+            line.hidden = !kernel;
+            return true;
+          };
+          try {
+            window.chrome.webview.addEventListener('message', (event) => {
+              let payload = event.data;
+              if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { return; } }
+              if (!payload || payload.source !== 'linkbot-cs-kernel' || typeof payload.kernel !== 'string') return;
+              kernel = payload.kernel;
+              showKernel();
+            });
+          } catch {}
           const add = () => {
             if (!document.body || document.getElementById('linkbot-cs-caption')) return;
             const link = document.createElement('link');
@@ -156,6 +186,7 @@ public static class PageInjection
               if (b) post(b.getAttribute('data-act'));
             });
             document.body.appendChild(box);
+            if (kernel) showKernel();
           };
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, { once: true });
           add();
